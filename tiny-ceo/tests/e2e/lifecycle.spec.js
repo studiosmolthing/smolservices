@@ -1,7 +1,6 @@
 import {test,expect} from '@playwright/test';
 
-test('real birb profile, customer lifecycle, conversion and removal transfer',async ({page},info)=>{
-  test.setTimeout(150_000);
+async function office(page){
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('Office connected',{timeout:30_000});
   const recruit=async(name)=>{
@@ -29,6 +28,13 @@ test('real birb profile, customer lifecycle, conversion and removal transfer',as
   const inbox=page.getByRole('dialog',{name:'Office inbox'});
   const selectTicket=(subject)=>inbox.getByRole('navigation',{name:'Tickets'}).getByRole('button',{name:subject,exact:false}).click();
   const closeInbox=()=>inbox.getByRole('button',{name:'Close',exact:true}).click();
+
+  return {recruit,chat,showChat,hideChat,createChat,openInbox,inbox,selectTicket,closeInbox};
+}
+
+test('real birb profile, customer follow-up and chat conversion',async ({page},info)=>{
+  test.setTimeout(150_000);
+  const {recruit,chat,showChat,hideChat,createChat,openInbox,inbox,selectTicket,closeInbox}=await office(page);
 
   let bird=await recruit('Lifecycle Lulu');
   await bird.getByRole('button',{name:'Manage Lifecycle Lulu'}).click();
@@ -102,10 +108,20 @@ test('real birb profile, customer lifecycle, conversion and removal transfer',as
   await expect(inbox.getByText('✓ This ticket is closed.')).toBeVisible();
   await closeInbox();
 
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await info.attach('customer-lifecycle',{body:await page.screenshot(),contentType:'image/png'});
+});
+
+test('real birb removal transfers work and preserves history',async ({page},info)=>{
+  test.setTimeout(120_000);
+  const {recruit,chat,showChat,hideChat,createChat,openInbox,inbox,selectTicket,closeInbox}=await office(page);
+  const bird=await recruit('Lifecycle Coco');
+  await bird.getByRole('button',{name:'Online',exact:true}).click();
+  await expect(bird.getByRole('button',{name:'Online',exact:true})).toHaveAttribute('aria-pressed','true');
+
   // Birb removal releases active work. Preserve the old sender and transfer
   // the same ticket to a second online birb instead of deleting the message.
   await showChat();
-  await chat.getByRole('button',{name:'Start a new request'}).click();
   await createChat('Lifecycle transfer','Will someone help after a birb leaves?');
   await expect(chat.getByText('A birb is checking your ticket…')).toBeVisible({timeout:30_000});
   await hideChat();

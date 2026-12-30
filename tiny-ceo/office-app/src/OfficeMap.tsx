@@ -247,13 +247,25 @@ export function OfficeMap(props:Props){
   const [ready,setReady]=useState(false),[notice,setNotice]=useState('');
   latest.current=props;
   useEffect(()=>{
-    if(!element.current)return;
+    const parent=element.current;
+    if(!parent)return;
     let active=true;setReady(false);
     const scene=new OfficeScene(()=>latest.current,text=>{if(active)setNotice(text);},()=>{if(active)setReady(true);});
     sceneRef.current=scene;
-    const game=new Phaser.Game({type:Phaser.AUTO,parent:element.current,width:WIDTH,height:HEIGHT,backgroundColor:'#c4c9d4',pixelArt:true,roundPixels:true,scene,
+    const game=new Phaser.Game({type:Phaser.AUTO,parent,width:WIDTH,height:HEIGHT,backgroundColor:'#c4c9d4',pixelArt:true,roundPixels:true,scene,
       scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},audio:{noAudio:true}});
-    return()=>{active=false;sceneRef.current=null;game.destroy(true);};
+    // Nested scrolling/layout shifts move the canvas without resizing it.
+    const refreshBounds=()=>{if(active&&game.isBooted&&game.canvas)game.scale.updateBounds();};
+    document.addEventListener('scroll',refreshBounds,{capture:true,passive:true});
+    parent.addEventListener('mousedown',refreshBounds,{capture:true,passive:true});
+    parent.addEventListener('touchstart',refreshBounds,{capture:true,passive:true});
+    return()=>{
+      active=false;
+      document.removeEventListener('scroll',refreshBounds,true);
+      parent.removeEventListener('mousedown',refreshBounds,true);
+      parent.removeEventListener('touchstart',refreshBounds,true);
+      sceneRef.current=null;game.destroy(true);
+    };
   },[props.room,props.readOnly]);
   return <>
     <div className="office-canvas" ref={element} aria-label={props.readOnly?"Read-only CEO office map":"Interactive birb office map. Tap a birb or occupied workstation for its inbox; tap furnishings for little animations. Keyboard alternatives below."}/>
