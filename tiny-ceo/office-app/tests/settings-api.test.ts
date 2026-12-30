@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {api,type StateDefinition,type StateInput,type PolicySettings} from '../src/api.ts';
 const draft:StateInput={id:'custom-id',name:'Sleeping',colour:'#5079A0',chatEligible:false,emailEligible:true,destination:'SOFA'};
 const state:StateDefinition={...draft,name:'SLEEPING',core:false,version:'1'};
-const policies:PolicySettings={chatLimit:3,emailLimit:5,idleSeconds:60,disconnectSeconds:0,idleStateId:'custom-id',disconnectStateId:'',version:'7'};
+const policies:PolicySettings={chatLimit:3,emailLimit:5,idleSeconds:60,disconnectSeconds:0,idleStateId:'custom-id',disconnectStateId:'',convertEnabled:false,endChatMode:'CLOSE',version:'7'};
 test('create and update custom state use exact GraphQL fields and server canonical name',async t=>{
   let operation='createState';
   t.mock.method(globalThis,'fetch',async(path:string,request:RequestInit)=>{

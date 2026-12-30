@@ -94,6 +94,10 @@ class OfficeScene extends Phaser.Scene {
       name.setInteractive({useHandCursor:true}).on('pointerdown',()=>this.options().onBirb(birb.id));
       visual={group,sprite,name,status,marker,destination:entry};this.visuals.set(birb.id,visual);
     }
+    if(visual.sprite.frame.name!==key){
+      visual.sprite.setTexture(this.atlasFrames.get(key)!,key);
+      visual.sprite.setScale(Math.min(1,52/Math.max(visual.sprite.width,visual.sprite.height)));
+    }
     visual.name.setText(birb.name);
     const definition=this.options().availableStates.find(s=>s.name===birb.state);
     const customColour=definition&&!definition.core?safeColour(definition.colour):undefined;

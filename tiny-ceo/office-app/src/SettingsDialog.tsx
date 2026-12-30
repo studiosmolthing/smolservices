@@ -134,7 +134,16 @@ function PolicyEditor({value,states,mutate,busy,disabled}:MutationProps&{value:P
     <div className="timeout-card"><h4>Idle at the office</h4><p>Walk away from the desk to start this timer. Return to cancel.</p><div className="settings-grid">{numberField('idleSeconds','Idle timeout (seconds)',86400,true)}{stateField('idleStateId','Change state to')}</div></div>
     <p className="muted">0 seconds disables the rule. Returning or reopening does not restore a previous availability after a timeout.</p>
     <div className="settings-divider"/>
-    <div><h3>Routing</h3><p>Round robin</p><p className="muted">More routing modes and chat-to-email conversion are planned, not enabled in this build.</p></div>
+    <div><h3>Routing and chat</h3><p>Round robin</p><p className="muted">More routing modes are planned, not enabled in this build.</p></div>
+    <label className="policy-checkbox"><input type="checkbox" checked={draft.convertEnabled} onChange={e=>{
+      const enabled=e.target.checked;
+      setDraft(previous=>({...previous,convertEnabled:enabled,endChatMode:enabled?previous.endChatMode:'CLOSE'}));
+      setDirty(true);
+    }}/> Allow chat-to-email conversion</label>
+    <label>When a customer ends chat<select value={draft.endChatMode} onChange={e=>update('endChatMode',e.target.value==='CONVERT'?'CONVERT':'CLOSE')}>
+      <option value="CLOSE">Close ticket</option>
+      <option value="CONVERT" disabled={!draft.convertEnabled}>Convert to email</option>
+    </select><small>Minimising the chat window does not end the conversation.</small></label>
     {dirty&&value.version!==draft.version&&<p className="dialog-error" role="alert">Settings changed since you started editing. Reload the latest values before saving.</p>}
     <div className="form-actions"><button type="button" onClick={()=>{setDraft(policyDraft(value));setDirty(false);}} disabled={busy}>Reload values</button><button className="primary" disabled={busy||disabled||!dirty||!input||value.version!==draft.version}>Save team settings</button></div>
   </form>;
