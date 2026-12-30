@@ -16,7 +16,7 @@ type Prop={
 };
 type Props={
   room:string;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
-  recruitmentId?:string;onRecruitmentPresented:(id:string)=>void;onBirb:(id:string)=>void;onRecruit:()=>void;
+  recruitmentId?:string;onRecruitmentPresented:(id:string)=>void;onBirb:(id:string)=>void;onRecruit:()=>void;readOnly?:boolean;
 };
 const statusColors:Record<string,string>={ONLINE:'#B9F7BB',AWAY:'#FFE397',OFFLINE:'#E3E8ED'};
 const propNotices:Record<string,string>={coffee_machine:'Coffee is brewing! ☕',plant_pot:'A little leaf wiggle.',boxing_bag:'Boxing bag sway! 🥊',foosball:'Foosball rally!',table_tennis:'Ping-pong rally! 🏓',water_cooler:'Fresh water bubbles.',sofa_blue:'Time for a tiny break.',sofa_cream:'Time for a tiny break.'};
@@ -66,7 +66,7 @@ class OfficeScene extends Phaser.Scene {
         prop.moving=this.add.image(baseX+(.681-.5)*art.displayWidth,baseY-(1-.113)*art.displayHeight,'motion-art','boxing-bag-moving')
           .setOrigin(.681,.113).setScale(scale).setDepth(depth+.1);
       }
-      if(object.interaction?.onClick||['monitor','laptop'].includes(object.asset)){
+      if(!this.options().readOnly && (object.interaction?.onClick||['monitor','laptop'].includes(object.asset))){
         this.hitTarget(art,object.asset==='recruit_capsule'?96:64);
         art.on('pointerdown',()=>this.activate(prop));
         this.props.push(prop);
@@ -113,6 +113,7 @@ class OfficeScene extends Phaser.Scene {
     const prop=this.props.find(p=>p.asset===asset);if(prop)this.activate(prop);
   }
   private activate(prop:Prop){
+    if(this.options().readOnly)return;
     if(prop.asset==='recruit_capsule'){this.options().onRecruit();return;}
     if(['seated_desk','standing_desk','monitor','laptop'].includes(prop.asset)){
       const current=this.options();
@@ -203,22 +204,24 @@ class OfficeScene extends Phaser.Scene {
       const status=this.add.text(0,-23,'',{fontFamily:'system-ui',fontSize:'13px',color:'#fff',backgroundColor:'#30455d',padding:{x:4,y:2}}).setOrigin(.5);
       const marker=this.add.text(27,-45,'!',{fontFamily:'system-ui',fontSize:'23px',color:'#fff',fontStyle:'bold',backgroundColor:'#B86F11',padding:{x:5,y:0}}).setOrigin(.5);
       const group=this.add.container(position.x,position.y,[sprite,name,status,marker]).setSize(58,72).setDepth(10);
-      this.hitTarget(sprite,74);
-      sprite.on('pointerdown',()=>this.options().onBirb(birb.id));
-      name.setInteractive({useHandCursor:true}).on('pointerdown',()=>this.options().onBirb(birb.id));
+      if(!this.options().readOnly){
+        this.hitTarget(sprite,74);
+        sprite.on('pointerdown',()=>this.options().onBirb(birb.id));
+        name.setInteractive({useHandCursor:true}).on('pointerdown',()=>this.options().onBirb(birb.id));
+      }
       visual={group,sprite,name,status,marker,destination:end,revealUntil:0};this.visuals.set(birb.id,visual);
     }
     if(visual.sprite.frame.name!==key){
       visual.sprite.setTexture(this.atlasFrames.get(key)!,key);
       visual.sprite.setScale(Math.min(1,52/Math.max(visual.sprite.width,visual.sprite.height)));
-      this.hitTarget(visual.sprite,74);
+      if(!this.options().readOnly)this.hitTarget(visual.sprite,74);
     }
     visual.name.setText(birb.name);
     const definition=this.options().availableStates.find(s=>s.name===birb.state),custom=definition&&!definition.core?safeColour(definition.colour):undefined;
-    visual.status.setText(mapAvailabilityLabel(birb)).setBackgroundColor(custom??'#30455d').setColor(custom?foregroundFor(custom):statusColors[state]??'#E3E8ED');
+    visual.status.setText(this.options().readOnly?state:mapAvailabilityLabel(birb)).setBackgroundColor(custom??'#30455d').setColor(custom?foregroundFor(custom):statusColors[state]??'#E3E8ED');
     visual.marker.setVisible(hasAlert);
     // Only an explicit successful recruit response requests this one-time reveal.
-    if(this.options().recruitmentId===birb.id&&!this.celebrated.has(birb.id))this.reveal(birb,visual,end,time,reduced);
+    if(!this.options().readOnly&&this.options().recruitmentId===birb.id&&!this.celebrated.has(birb.id))this.reveal(birb,visual,end,time,reduced);
     if(reduced){
       visual.walk?.stop();visual.walk=undefined;this.tweens.killTweensOf(visual.sprite);
       visual.sprite.setY(0).setScale(Math.min(1,52/Math.max(visual.sprite.width,visual.sprite.height)));
@@ -251,10 +254,10 @@ export function OfficeMap(props:Props){
     const game=new Phaser.Game({type:Phaser.AUTO,parent:element.current,width:WIDTH,height:HEIGHT,backgroundColor:'#c4c9d4',pixelArt:true,roundPixels:true,scene,
       scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},audio:{noAudio:true}});
     return()=>{active=false;sceneRef.current=null;game.destroy(true);};
-  },[props.room]);
+  },[props.room,props.readOnly]);
   return <>
-    <div className="office-canvas" ref={element} aria-label="Interactive birb office map. Tap a birb or occupied workstation for its inbox; tap furnishings for little animations. Keyboard alternatives below."/>
-    <details className="map-activities"><summary>Play with the office</summary><div>{activities.map(([asset,label])=><button key={asset} disabled={!ready} onClick={()=>sceneRef.current?.activateAsset(asset)}>{label}</button>)}</div></details>
+    <div className="office-canvas" ref={element} aria-label={props.readOnly?"Read-only CEO office map":"Interactive birb office map. Tap a birb or occupied workstation for its inbox; tap furnishings for little animations. Keyboard alternatives below."}/>
+    {!props.readOnly&&<details className="map-activities"><summary>Play with the office</summary><div>{activities.map(([asset,label])=><button key={asset} disabled={!ready} onClick={()=>sceneRef.current?.activateAsset(asset)}>{label}</button>)}</div></details>}
     <div className="office-live" aria-live="polite" data-testid="office-notice">{notice}</div>
   </>;
 }

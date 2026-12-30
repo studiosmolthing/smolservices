@@ -243,3 +243,5 @@ textarea{resize:vertical;min-height:68px}
 .office-live{display:block;font-size:.76rem;color:var(--muted);padding:4px 14px 7px}
 .office-live:empty{padding:0;min-height:0}
 @media(max-width:650px){.map-activities summary{min-height:44px;padding:10px 0}.map-activities button{min-width:95px}}
+
+.ceo-error{max-width:13rem;font-size:.8rem;color:inherit}
