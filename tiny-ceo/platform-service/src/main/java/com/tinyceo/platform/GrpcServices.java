@@ -1,0 +1,93 @@
+package com.tinyceo.platform;
+
+import com.tinyceo.contracts.*;
+import io.grpc.*;
+import io.grpc.stub.StreamObserver;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.function.Supplier;
+
+/** gRPC exposes business operations only to the internal gateway and worker. */
+final class GrpcServices implements ServerInterceptor {
+    private static final Metadata.Key<String> SESSION_HEADER = Metadata.Key.of("x-tiny-session",Metadata.ASCII_STRING_MARSHALLER);
+    private static final Metadata.Key<String> WORKER_HEADER = Metadata.Key.of("x-tiny-worker",Metadata.ASCII_STRING_MARSHALLER);
+    private static final Context.Key<String> SESSION = Context.key("session");
+    private static final Context.Key<String> WORKER = Context.key("worker");
+    private final OfficeStore office;
+    private final TicketStore tickets;
+    private final RoutingStore routing;
+    private final String workerToken;
+
+    GrpcServices(Database db, String workerToken) {
+        tickets=new TicketStore(db);
+        office=new OfficeStore(db,tickets);
+        routing=new RoutingStore(db,tickets);
+        this.workerToken=workerToken;
+    }
+
+    @Override public <ReqT,RespT> ServerCall.Listener<ReqT> interceptCall(ServerCall<ReqT,RespT> call,
+            Metadata headers, ServerCallHandler<ReqT,RespT> next) {
+        Context context=Context.current().withValue(SESSION,java.util.Objects.toString(headers.get(SESSION_HEADER),""))
+            .withValue(WORKER,java.util.Objects.toString(headers.get(WORKER_HEADER),""));
+        return Contexts.interceptCall(context,call,headers,next);
+    }
+
+    BindableService office() {
+        return new OfficeRpcGrpc.OfficeRpcImplBase() {
+            @Override public void getOffice(Empty r, StreamObserver<Snapshot> response) {
+                respond(response,()->office.snapshot(SESSION.get()));
+            }
+            @Override public void recruitBirb(RecruitRequest r,StreamObserver<Birb> response) {
+                respond(response,()->office.recruit(SESSION.get(),r));
+            }
+            @Override public void changeState(StateRequest r,StreamObserver<Birb> response) {
+                respond(response,()->office.changeState(SESSION.get(),r));
+            }
+        };
+    }
+
+    BindableService tickets() {
+        return new TicketRpcGrpc.TicketRpcImplBase() {
+            @Override public void createTicket(TicketRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.create(SESSION.get(),r));
+            }
+            @Override public void acceptOffer(OfferRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.accept(SESSION.get(),r));
+            }
+            @Override public void reply(ReplyRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.reply(SESSION.get(),r));
+            }
+            @Override public void close(CloseRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.close(SESSION.get(),r));
+            }
+        };
+    }
+
+    BindableService routing() {
+        return new RoutingRpcGrpc.RoutingRpcImplBase() {
+            @Override public void drainPending(Empty r,StreamObserver<RouteResult> response) {
+                respond(response,()->{
+                    String actual=WORKER.get();
+                    if (actual==null || !MessageDigest.isEqual(workerToken.getBytes(StandardCharsets.UTF_8),
+                            actual.getBytes(StandardCharsets.UTF_8)))
+                        throw Status.PERMISSION_DENIED.withDescription("Worker credential required").asRuntimeException();
+                    return RouteResult.newBuilder().setRouted(routing.drain()).build();
+                });
+            }
+        };
+    }
+
+    private static <T> void respond(StreamObserver<T> response,Supplier<T> operation) {
+        try {
+            T result=operation.get();
+            response.onNext(result);
+            response.onCompleted();
+        } catch (StatusRuntimeException e) {
+            response.onError(e);
+        } catch (RuntimeException e) {
+            System.err.println("RPC operation failed: "+e.getClass().getSimpleName());
+            response.onError(Status.INTERNAL.withDescription("Operation failed").asRuntimeException());
+        }
+    }
+}
