@@ -1,0 +1,10 @@
+import {createHash} from 'node:crypto';
+import {readFile,readdir,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+const files=await readdir('dist',{recursive:true,withFileTypes:true});
+const urls=files.filter(f=>f.isFile()).map(f=>'/'+path.relative('dist',path.join(f.parentPath,f.name)).replaceAll(path.sep,'/')).filter(p=>p!=='/sw.js').sort();
+const digest=createHash('sha256');
+for(const url of urls)digest.update(await readFile(path.join('dist',url)));
+const sw=await readFile('dist/sw.js','utf8');
+await writeFile('dist/sw.js',sw.replace("'tiny-ceo-static-v1'",JSON.stringify('tiny-ceo-static-'+digest.digest('hex').slice(0,12))).replace('/* BUILD_PRECACHE */ []',JSON.stringify(urls)));
+console.log(`Prepared offline cache with ${urls.length} static files.`);

@@ -1,0 +1,32 @@
+import { useEffect, useState } from 'react';
+import { spriteKey } from './model';
+type Frame = {x:number;y:number;w:number;h:number;atlas:number};
+let pending: Promise<Record<string,Frame>> | undefined;
+function loadFrames() {
+  pending ??= Promise.all([0,1,2,3].map(async atlas => {
+    const response=await fetch(`/art/sprites-${atlas}.json`);
+    if(!response.ok) throw Error('Sprite metadata unavailable');
+    const data=await response.json();
+    return Object.fromEntries(Object.entries(data.frames).map(([key,value])=>[key,{...(value as {frame:Frame}).frame,atlas}]));
+  })).then(groups=>Object.assign({},...groups)).catch(error=>{pending=undefined;throw error;});
+  return pending;
+}
+export function Sprite({species,colour,size=48}:{species:string;colour:string;size?:number}) {
+  const [frame,setFrame]=useState<Frame>();
+  const key=spriteKey(species,colour);
+  useEffect(()=>{
+    let active=true;
+    loadFrames().then(frames=>{if(active)setFrame(frames[key]);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[key]);
+  if(!frame) return <span className="sprite-placeholder" style={{width:size,height:size}}>🐤</span>;
+  const scale=size/Math.max(frame.w,frame.h);
+  return <span aria-hidden="true" className="sprite" style={{
+    width:size,height:size,
+    backgroundImage:`url(/art/sprites-${frame.atlas}.webp)`,
+    backgroundSize:`${648*scale}px ${324*scale}px`,
+    // The gradient-free atlas crop is centered in a fixed frame container.
+    backgroundPosition:`-${frame.x*scale}px -${frame.y*scale}px`,
+    clipPath:`inset(0 ${Math.max(0,size-frame.w*scale)}px ${Math.max(0,size-frame.h*scale)}px 0)`
+  }}/>;
+}

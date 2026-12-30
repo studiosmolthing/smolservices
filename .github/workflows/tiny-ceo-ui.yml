@@ -1,0 +1,33 @@
+name: Tiny CEO UI
+on:
+  pull_request:
+    paths:
+      - 'tiny-ceo/office-app/**'
+      - '.github/workflows/tiny-ceo-ui.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tiny-ceo/office-app/**'
+      - '.github/workflows/tiny-ceo-ui.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiny-ceo-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tiny-ceo/office-app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: tiny-ceo/office-app/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build

@@ -1,0 +1,52 @@
+export const varieties = [
+  {species: 'cockatiel', colour: 'lutino', label: 'Butter yellow', name: 'Lulu'},
+  {species: 'cockatiel', colour: 'grey', label: 'Pearl grey', name: 'Coco'},
+  {species: 'cockatiel', colour: 'white', label: 'Snow white', name: 'Mochi'},
+  {species: 'lovebird', colour: 'peach_mint', label: 'Peach & mint', name: 'Bibi'},
+  {species: 'lovebird', colour: 'sky_blue', label: 'Sky blue', name: 'Blue'},
+  {species: 'lovebird', colour: 'yellow_green', label: 'Lime', name: 'Pip'},
+  {species: 'myna', colour: 'brown', label: 'Cocoa brown', name: 'Dudu'},
+  {species: 'crow', colour: 'charcoal', label: 'Charcoal', name: 'Bean'},
+] as const;
+export const states = ['ONLINE', 'AWAY', 'OFFLINE'] as const;
+export const titleCase = (str: string) => str.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, s => s.toUpperCase());
+export function spriteKey(species: string, colour: string): string {
+  const key = species.toLowerCase() + '_' + colour.toLowerCase().replace(/[- ]/g, '_');
+  return varieties.some(v => `${v.species}_${v.colour}` === key) ? key : 'cockatiel_lutino';
+}
+export type Tile = {x: number; y: number};
+type Rect = Tile & {w: number; h: number};
+export type RoomBlueprint = {
+  roomId: string; displayName: string;
+  grid: {width: number; height: number};
+  objects: {id: string; asset: string; layer: string; rect: Rect; interaction?: {onClick?: string}}[];
+  collision: Rect[]; entrance: Tile | {tile: Tile};
+};
+const key = ({x, y}: Tile) => `${x},${y}`;
+// BFS traverses walkable tiles and returns the shortest route, excluding the current tile.
+export function findPath(start: Tile, end: Tile, grid: RoomBlueprint['grid'], collision: Rect[]): Tile[] | null {
+  const blocked = new Set<string>();
+  collision.forEach(r => {
+    for (let x = r.x; x < r.x+r.w; x++) {
+      for (let y = r.y; y < r.y+r.h; y++) blocked.add(key({x,y}));
+    }
+  });
+  const inside = (p:Tile) => p.x >= 0 && p.x < grid.width && p.y >= 0 && p.y < grid.height;
+  if (!inside(start) || !inside(end) || blocked.has(key(end))) return null;
+  const queue: Tile[] = [start], parent = new Map<string, Tile | null>([[key(start), null]]);
+  for (let i=0; i<queue.length; i++) {
+    const p=queue[i];
+    if (key(p) === key(end)) {
+      const path: Tile[] = []; let at: Tile | null = p;
+      while (at && key(at) !== key(start)) { path.push(at); at = parent.get(key(at)) ?? null; }
+      return path.reverse();
+    }
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const q={x:p.x+dx,y:p.y+dy};
+      if (inside(q) && !blocked.has(key(q)) && !parent.has(key(q))) {
+        parent.set(key(q),p); queue.push(q);
+      }
+    }
+  }
+  return null;
+}

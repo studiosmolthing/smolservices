@@ -1,0 +1,101 @@
+"""Browser smoke test with isolated GraphQL fixtures. Run from office-app.
+Real backend integration is tested separately; no fixtures are shipped in the app.
+"""
+from functools import partial
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+from pathlib import Path
+import uuid
+class Handler(SimpleHTTPRequestHandler):
+ def log_message(self,*_): pass
+ def do_POST(self):
+  self.send_response(503); self.end_headers()
+srv=ThreadingHTTPServer(('127.0.0.1',0), partial(Handler,directory=str(Path.cwd()/'dist')))
+Thread(target=srv.serve_forever,daemon=True).start()
+url=f'http://127.0.0.1:{srv.server_port}'
+out=Path('test-results');out.mkdir(exist_ok=True)
+with sync_playwright() as p:
+ browser=p.chromium.launch(args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--use-gl=angle','--use-angle=swiftshader'])
+ offline=browser.new_page(viewport={'width':1280,'height':900})
+ offline.goto(url)
+ expect(offline.get_by_text('Backend disconnected',exact=False)).to_be_visible(timeout=20000)
+ expect(offline.get_by_role('button',name='✦ Recruit birb')).to_be_disabled()
+ offline.screenshot(path=str(out/'frontend-backend-offline.png'),full_page=True)
+ offline.close()
+ birbs=[]; tickets=[]; seen=[]
+ page=browser.new_page(viewport={'width':1440,'height':1000},service_workers='block')
+ errors=[]
+ page.on('pageerror',lambda e:errors.append(str(e)))
+ def handle(route):
+  r=route.request
+  if r.method!='POST':
+   route.continue_();return
+  assert r.headers.get('x-tiny-request')=='1',r.headers
+  if r.url.endswith('/guest-sessions') or r.url.endswith('/customer-sessions'):
+   seen.append(r.url.rsplit('/',1)[-1]);route.fulfill(status=200,json={});return
+  body=r.post_data_json; q=body['query']; v=body.get('variables',{})
+  if 'query' in q and 'office {' in q:
+   route.fulfill(status=200,json={'data':{'office':{'birbs':birbs,'tickets':tickets}}});return
+  if 'recruitBirb(' in q:
+   seen.append('recruitBirb')
+   b={'id':v['birbId'],'name':v['name'],'species':v['species'],'colour':v['colour'],'state':'OFFLINE','connected':False,'room':'Headquarters','x':13,'y':7,'version':'1','chatUsed':0,'emailUsed':0,'chatMax':5,'emailMax':5}
+   birbs.append(b);key='recruitBirb';data=b
+  elif 'changeBirbState(' in q:
+   seen.append('changeBirbState');assert v['state']=='ONLINE'
+   b=next(b for b in birbs if b['id']==v['birbId']);b.update(state='ONLINE',connected=True,version='2');key='changeBirbState';data=b
+  elif 'createTicket(' in q:
+   seen.append('createTicket');assert v['customerEmail'].endswith('.test')
+   b=birbs[0];b['chatUsed']=1
+   t={'id':v['ticketId'],'channel':v['channel'],'status':'NEW','routingPhase':'OFFERED','subject':v['subject'],'birbId':'','offerId':str(uuid.uuid4()),'offeredBirbId':b['id'],'version':'2','messages':[{'id':v['firstMessageId'],'sender':'CUSTOMER','body':v['message']}]}
+   tickets.append(t);key='createTicket';data=t
+  elif 'acceptOffer(' in q:
+   seen.append('acceptOffer');t=tickets[0];assert v['offerId']==t['offerId']
+   t.update(status='OPEN',routingPhase='ASSIGNED',birbId=t['offeredBirbId'],version='3');key='acceptOffer';data=t
+  elif 'reply(' in q:
+   seen.append('reply');t=tickets[0];t['messages'].append({'id':v['messageId'],'sender':'BIRB','body':v['body']});key='reply';data=t
+  elif 'closeTicket(' in q:
+   seen.append('closeTicket');t=tickets[0];t.update(status='CLOSED',routingPhase='NONE',version='4');birbs[0]['chatUsed']=0;key='closeTicket';data=t
+  else:
+   route.fulfill(status=400,json={'errors':[{'message':'Unexpected fixture operation'}]});return
+  route.fulfill(status=200,json={'data':{key:data}})
+ page.route('**/api/v1/**',handle);page.route('**/graphql',handle)
+ page.goto(url)
+ expect(page.get_by_text('Office connected')).to_be_visible(timeout=20000)
+ page.get_by_role('button',name='✦ Recruit birb').click()
+ page.get_by_role('button',name='cockatiel Butter yellow').click()
+ page.get_by_label('Name',exact=True).fill('Lulu')
+ page.get_by_role('button',name='✦ Welcome aboard').click()
+ expect(page.get_by_role('button',name='Online',exact=True)).to_be_visible(timeout=10000)
+ page.get_by_role('button',name='Online',exact=True).click()
+ expect(page.get_by_text('1 online',exact=True)).to_be_visible()
+ # Give the actual Phaser scene time to draw the original map and walk to the desk.
+ page.wait_for_timeout(3000)
+ expect(page.locator('canvas')).to_be_visible()
+ page.screenshot(path=str(out/'frontend-desktop.png'),full_page=True)
+ page.get_by_role('button',name='Ask a birb',exact=False).click()
+ page.get_by_label('Name',exact=True).fill('Customer')
+ page.get_by_label('Subject').fill('Seed questions')
+ page.get_by_label('Message',exact=True).fill('Hi birb!')
+ page.get_by_role('button',name='Start chat').click()
+ expect(page.get_by_text('A birb is checking your ticket…')).to_be_visible()
+ page.get_by_role('button',name='Close chat window').click()
+ page.get_by_role('button',name='Inbox',exact=False).first.click()
+ page.get_by_role('button',name='✓ Accept ticket').click()
+ expect(page.get_by_label('Reply as Lulu')).to_be_visible()
+ page.get_by_label('Reply as Lulu').fill('Hello! I can help.')
+ page.get_by_role('button',name='Send reply').click()
+ expect(page.get_by_text('Hello! I can help.',exact=True).first).to_be_visible()
+ page.screenshot(path=str(out/'frontend-inbox.png'),full_page=True)
+ page.get_by_role('button',name='✓ Close ticket').click()
+ expect(page.get_by_text('✓ This ticket is closed.')).to_be_visible()
+ page.get_by_role('button',name='Close',exact=True).click()
+ page.get_by_role('button',name='Switch to dark mode').click()
+ page.set_viewport_size({'width':390,'height':844})
+ page.wait_for_timeout(1200)
+ assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+ page.screenshot(path=str(out/'frontend-mobile-dark.png'),full_page=True)
+ assert not errors,errors
+ print('Passed: offline blocked state; desktop/mobile; original room canvas; recruit/state; create/accept/reply/close via GraphQL fixture; no page errors.',seen)
+ browser.close()
+srv.shutdown()
