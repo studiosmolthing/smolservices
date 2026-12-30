@@ -5,6 +5,7 @@ import {RecruitDialog,StateButtons} from './Dialogs';
 import {AskBirb,InboxDialog} from './TicketDialogs';
 import {BirbProfileDialog} from './BirbProfileDialog';
 import {Sprite} from './Sprite';
+import {CeoControls} from './CeoControls';
 import {PresenceControls} from './PresenceControls';
 import {SettingsDialog,type Theme} from './SettingsDialog';
 import {StateBadge} from './StateBadge';
@@ -15,6 +16,7 @@ const initialTheme=():Theme=>{try{const t=localStorage.getItem('tiny-ceo-theme')
 function App() {
   const {snapshot,connection,error,busy,mutate,reconnect,clearError}=useOffice();
   const [theme,setTheme]=useState<Theme>(initialTheme),[room,setRoom]=useState('hq');
+  const [ceoMode,setCeoMode]=useState(false);
   const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null),[recruitmentId,setRecruitmentId]=useState<string>();
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
   const alerts=new Set(tickets.filter(t=>t.status!=='CLOSED' && t.routingPhase==='OFFERED').map(t=>t.offeredBirbId).filter(Boolean));
@@ -33,10 +35,10 @@ function App() {
   return <>
     <header className="topbar">
       <div className="brand"><Sprite species="cockatiel" colour="lutino" size={39}/><div><h1>Tiny CEO</h1><small>by Dubiluco</small></div></div>
-      <div className="nav-actions"><button onClick={()=>setInbox('all')}><span>✉</span> Inbox {alerts.size>0&&<b className="count">{alerts.size}</b>}</button><button onClick={()=>setSettings(true)}><span>⚙</span> Settings</button><button aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Switch theme">{theme==='dark'?'☀':'☾'}</button></div>
+      <div className="nav-actions"><CeoControls dark={theme==='dark'} connection={connection} onRoleChange={setCeoMode}/><button onClick={()=>setInbox('all')}><span>✉</span> Inbox {alerts.size>0&&<b className="count">{alerts.size}</b>}</button><button onClick={()=>setSettings(true)}><span>⚙</span> Settings</button><button aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Switch theme">{theme==='dark'?'☀':'☾'}</button></div>
     </header>
     <main className="main">
-      <div className="office-title"><div><div className="eyebrow">Demo office · Your own tiny office</div><h2>Good day, CEO!</h2><p>Little birbs. Big responsibilities. Very important coffee breaks.</p></div><button className="primary recruit" disabled={disabled||busy} onClick={()=>setRecruit(true)}>✦ Recruit birb</button></div>
+      <div className="office-title"><div><div className="eyebrow">{ceoMode?'CEO office · Owner account':'Demo office · Your own tiny office'}</div><h2>Good day, CEO!</h2><p>Little birbs. Big responsibilities. Very important coffee breaks.</p></div><button className="primary recruit" disabled={disabled||busy} onClick={()=>setRecruit(true)}>✦ Recruit birb</button></div>
       <div className={`connection ${connection}`} role="status"><span className="dot"/>{connection==='ready'?'Office connected':connection==='connecting'?'Connecting to the office…':'Backend disconnected · The office cannot make changes while offline'}{connection==='offline'&&<button className="secondary" onClick={reconnect}>Reconnect</button>}</div>
       {error&&<div className="error" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={clearError}>×</button></div>}
       <div className="workspace">
