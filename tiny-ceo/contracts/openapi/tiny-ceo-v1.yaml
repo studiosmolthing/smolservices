@@ -43,6 +43,41 @@ paths:
           $ref: '#/components/responses/Error'
         default:
           $ref: '#/components/responses/Error'
+  /guest-sessions/reset:
+    post:
+      operationId: resetGuestOffice
+      tags: [Sessions]
+      summary: Retire your demo workspace and start fresh once per Public account
+      description: Old workspace data remains retired for retention cleanup. Rotates office cookie and clears customer cookie. Never applies to CEO accounts.
+      parameters:
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm:
+                  type: boolean
+                  const: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
   /customer-sessions:
     post:
       operationId: openCustomerSession
