@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {workstationOccupant,dampedSway,bounceOffset} from '../src/office-motion.ts';
+import {workstationOccupant,dampedSway,bounceOffset,displayBirbSize,shortMapLabel,placeMapLabel} from '../src/office-motion.ts';
 import {findPath,recruitSpawn,walkable,type RoomBlueprint} from '../src/model.ts';
 
 for(const room of ['hq','annex','studio']){
@@ -36,4 +36,13 @@ test('layered motion atlas retains the original stand, bag, and table art',()=>{
   assert.deepEqual(Object.keys(frames),['boxing-bag-stand','boxing-bag-moving','table-tennis-without-ball']);
   assert.equal(frames['boxing-bag-stand'].frame.w,frames['boxing-bag-moving'].frame.w);
   assert.equal(frames['boxing-bag-stand'].frame.h,frames['boxing-bag-moving'].frame.h);
+});
+
+test('readable badges shorten long names and avoid covering birbs or each other',()=>{
+  assert.equal(displayBirbSize,88);assert.equal(shortMapLabel('Long birb name'),'Long birb…');
+  assert.equal(shortMapLabel('🐥🐣🐦',2),'🐥…');
+  const bird={x:30,y:30,w:40,h:40},bounds={w:180,h:180},size={w:60,h:26};
+  const first=placeMapLabel(bird,size,bounds,[bird]);assert(first);assert(first.y>=70);
+  const second=placeMapLabel(bird,size,bounds,[bird,first]);assert(second);assert.notDeepEqual(first,second);
+  assert.equal(placeMapLabel(bird,size,{w:40,h:40},[bird]),undefined);
 });

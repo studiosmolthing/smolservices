@@ -19,3 +19,28 @@ export function bounceOffset(progress:number,maxHeight:number) {
   const t=Math.max(0,Math.min(1,progress));
   return -Math.sin(t*Math.PI)*maxHeight;
 }
+
+export const displayBirbSize=88;
+export const shortMapLabel=(value:string,max=10)=>{
+  const chars=Array.from(value.trim());
+  return chars.length>max?chars.slice(0,max-1).join('')+'…':chars.join('');
+};
+const overlaps=(a:Rect,b:Rect)=>a.x<b.x+b.w+3&&a.x+a.w+3>b.x&&a.y<b.y+b.h+3&&a.y+a.h+3>b.y;
+/** Place a native text badge around its birb without covering other birbs, tags or alerts. */
+export function placeMapLabel(birb:Rect,label:{w:number;h:number},bounds:{w:number;h:number},reserved:Rect[]):Rect|undefined {
+  if(label.w>bounds.w||label.h>bounds.h)return undefined;
+  const cx=birb.x+birb.w/2,cy=birb.y+birb.h/2,gap=6;
+  const candidates=[
+    [cx-label.w/2,birb.y+birb.h+gap],
+    [cx-label.w/2,birb.y-label.h-gap],
+    [birb.x+birb.w+gap,cy-label.h/2],
+    [birb.x-label.w-gap,cy-label.h/2],
+    [cx-label.w/2,birb.y+birb.h+label.h+gap*2],
+    [cx-label.w/2,birb.y-label.h*2-gap*2],
+  ];
+  for(const [x,y] of candidates){
+    const candidate={x:Math.max(0,Math.min(bounds.w-label.w,x)),y:Math.max(0,Math.min(bounds.h-label.h,y)),...label};
+    if(!reserved.some(box=>overlaps(candidate,box)))return candidate;
+  }
+  return undefined;
+}

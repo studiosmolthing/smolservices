@@ -14,6 +14,7 @@ import {THEME_COLORS,appearancePalette,appearanceRequest,displayedAppearance,fro
 import {StateBadge} from './StateBadge';
 import {titleCase} from './model';
 import {useOffice} from './useOffice';
+import {alertBirbIds} from './ticket-model';
 import './style.css';
 const storage=()=>{try{return window.localStorage;}catch{return undefined;}};
 function App() {
@@ -25,7 +26,7 @@ function App() {
   const [resetting,setResetting]=useState(false),[resetError,setResetError]=useState('');
   const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null),[recruitmentId,setRecruitmentId]=useState<string>();
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
-  const alerts=new Set(tickets.filter(t=>t.status!=='CLOSED' && t.routingPhase==='OFFERED').map(t=>t.offeredBirbId).filter(Boolean));
+  const alerts=alertBirbIds(tickets);
   const disabled=connection!=='ready';
   const serverAppearance=snapshot?.settings?.appearance;
   const appearanceWritable=!disabled&&Boolean(serverAppearance);
