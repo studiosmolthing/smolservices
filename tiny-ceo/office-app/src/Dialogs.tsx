@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import {api,type Birb,type Channel,type Ticket,type NewTicket} from './api';
-import {states,titleCase,varieties} from './model';
+import {api,type Birb,type Channel,type Ticket,type NewTicket,type StateDefinition} from './api';
+import {titleCase,varieties} from './model';
+import {orderedStates,safeColour} from './settings-model';
+import {StateBadge} from './StateBadge';
 import {Sprite} from './Sprite';
 import {PresenceControls} from './PresenceControls';
 type Mutate = <T>(action:()=>Promise<T>)=>Promise<T|undefined>;
@@ -10,7 +12,7 @@ export function Modal({title,children,onClose,wide=false,error}:{title:string;ch
     ref.current?.showModal();
     return ()=>ref.current?.close();
   },[]);
-  return <dialog ref={ref} aria-label={title} className={`modal ${wide?'wide':''}`} onCancel={onClose}>
+  return <dialog ref={ref} aria-label={title} className={`modal ${wide?'wide':''}`} onCancel={event=>{event.preventDefault();event.stopPropagation();onClose();}}>
     <div className="window-header"><span>{title}</span><button className="icon-button" aria-label="Close" onClick={onClose}>×</button></div>
     {error&&<p className="dialog-error" role="alert">{error}</p>}
     {children}
@@ -37,12 +39,17 @@ export function RecruitDialog({onClose,onDone,mutate,busy,disabled,error}:{onClo
     </form>
   </Modal>;
 }
-export function StateButtons({birb,mutate,busy,disabled}:{birb:Birb;mutate:Mutate;busy:boolean;disabled:boolean}) {
-  return <div className="state-buttons" aria-label={`${birb.name} status`}>{states.map(state=><button key={state} className={birb.state.toUpperCase()===state?'selected':''} data-state={state} aria-pressed={birb.state.toUpperCase()===state} disabled={busy||disabled||birb.state.toUpperCase()===state}
-    onClick={()=>void mutate(()=>api.changeState(birb,state))}>{titleCase(state)}</button>)}</div>;
+export function StateButtons({birb,availableStates,mutate,busy,disabled}:{birb:Birb;availableStates:StateDefinition[];mutate:Mutate;busy:boolean;disabled:boolean}) {
+  const list=orderedStates(availableStates);
+  const renderButton=(state:StateDefinition)=><button key={state.id} className={birb.state===state.name?'selected':''} data-state={state.name} aria-pressed={birb.state===state.name}
+    disabled={busy||disabled||birb.state===state.name} onClick={()=>void mutate(()=>api.changeState(birb,state.name))}
+    style={!state.core?{borderColor:safeColour(state.colour)}:undefined}>
+    {!state.core&&<span className="state-swatch" style={{backgroundColor:safeColour(state.colour)}} aria-hidden="true"/>}{titleCase(state.name)}</button>;
+  return <div aria-label={`${birb.name} availability`}><div className="state-buttons">{list.filter(s=>s.core).map(renderButton)}</div>
+    {list.some(s=>!s.core)&&<div className="state-buttons custom-state-buttons">{list.filter(s=>!s.core).map(renderButton)}</div>}</div>;
 }
 const assignedTo=(t:Ticket,birb?:Birb)=>!birb||t.birbId===birb.id||t.offeredBirbId===birb.id;
-export function InboxDialog({birb,tickets,birbs,onClose,mutate,busy,disabled,error}:{birb?:Birb;tickets:Ticket[];birbs:Birb[];onClose:()=>void;mutate:Mutate;busy:boolean;disabled:boolean;error?:string}) {
+export function InboxDialog({birb,tickets,birbs,availableStates,onClose,mutate,busy,disabled,error}:{birb?:Birb;tickets:Ticket[];birbs:Birb[];availableStates:StateDefinition[];onClose:()=>void;mutate:Mutate;busy:boolean;disabled:boolean;error?:string}) {
   const visible=tickets.filter(t=>assignedTo(t,birb));
   const [id,setId]=useState(visible[0]?.id||'');
   const ticket=visible.find(t=>t.id===id)||visible[0];
@@ -56,7 +63,7 @@ export function InboxDialog({birb,tickets,birbs,onClose,mutate,busy,disabled,err
     if(result){setReply('');replyId.current=crypto.randomUUID();}
   }
   return <Modal title={birb?`${birb.name}’s inbox`:'Office inbox'} onClose={onClose} wide error={error}>
-    <div className="inbox-heading">{birb&&<Sprite species={birb.species} colour={birb.colour} size={48}/>}<div><h2>{birb?birb.name:'All tickets'}</h2><p>{visible.length} ticket{visible.length===1?'':'s'}</p></div>{birb&&<span className={'status '+birb.state.toLowerCase()}>{titleCase(birb.state)}</span>}</div>
+    <div className="inbox-heading">{birb&&<Sprite species={birb.species} colour={birb.colour} size={48}/>}<div><h2>{birb?birb.name:'All tickets'}</h2><p>{visible.length} ticket{visible.length===1?'':'s'}</p></div>{birb&&<StateBadge state={birb.state} definition={availableStates.find(s=>s.name===birb.state)}/>}</div>
     {birb&&<div className="inbox-presence"><PresenceControls birb={birb} mutate={mutate} busy={busy} disabled={disabled}/><small className="muted">Laptop and desk activity are separate from availability.</small></div>}
     <div className="inbox-layout">
       <nav className="ticket-list" aria-label="Tickets">{visible.length===0?<p className="muted">No tickets yet.</p>:visible.map(t=><button key={t.id} className={ticket?.id===t.id?'selected':''} onClick={()=>{setId(t.id);setReply('');replyId.current=crypto.randomUUID();}}>

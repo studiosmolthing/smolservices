@@ -60,5 +60,5 @@ export function presenceLabels(birb: Presence) {
 }
 export function mapAvailabilityLabel(birb: Presence) {
   const details = [!birb.connected && 'DISCONNECTED', !birb.atDesk && 'IDLE'].filter(Boolean);
-  return [birb.state.toUpperCase(), ...details].join(' · ');
+  return [birb.state.toUpperCase().replace(/_/g,' '), ...details].join(' · ');
 }
