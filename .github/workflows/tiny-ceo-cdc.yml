@@ -1,0 +1,37 @@
+name: Tiny CEO CDC
+on:
+  pull_request:
+    paths:
+      - 'tiny-ceo/compose.cdc.yaml'
+      - 'tiny-ceo/run-cdc.sh'
+      - 'tiny-ceo/infra/compose/cdc/**'
+      - 'tiny-ceo/tests/e2e/cdc-smoke.py'
+      - 'tiny-ceo/event-worker/**'
+      - '.github/workflows/tiny-ceo-cdc.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tiny-ceo-cdc-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-cdc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tiny-ceo
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start actual MySQL, Kafka, Connect and application
+        run: bash ./run-cdc.sh
+      - name: Wait for application readiness
+        run: curl --fail --retry 20 --retry-all-errors --retry-delay 3 http://localhost:8080/health/ready
+      - name: Verify CDC bytes, offsets and outage recovery
+        run: python3 tests/e2e/cdc-smoke.py
+      - name: Diagnostic status on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.cdc.yaml ps
+      - name: Stop disposable CI stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.cdc.yaml stop || true
