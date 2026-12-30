@@ -85,7 +85,7 @@ final class Access {
         if (found == null) throw Status.NOT_FOUND.withDescription("Workspace unavailable").asRuntimeException();
     }
 
-    private static String issue(Connection c, UUID account, UUID workspace, String scope) throws SQLException {
+    static String issue(Connection c, UUID account, UUID workspace, String scope) throws SQLException {
         byte[] entropy = new byte[32];
         RANDOM.nextBytes(entropy);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
@@ -113,7 +113,7 @@ final class Access {
             throw Status.ALREADY_EXISTS.withDescription("Request ID already has different content").asRuntimeException();
     }
 
-    private static void seed(Connection c, UUID workspace) throws SQLException {
+    static void seed(Connection c, UUID workspace) throws SQLException {
         UUID offline = UUID.randomUUID();
         execute(c, """
             INSERT INTO states(workspace_id,state_id,name,colour,action_key,destination_kind,is_core,chat_eligible,email_eligible)

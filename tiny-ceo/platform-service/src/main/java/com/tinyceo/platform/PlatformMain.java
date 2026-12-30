@@ -27,6 +27,7 @@ public final class PlatformMain {
     private final boolean secureCookie;
     private final String publicOrigin;
     private final ExecutorService executor;
+    private CeoConfig ceoConfig;
 
     PlatformMain(Vertx vertx,Database db,boolean secureCookie,String publicOrigin,ExecutorService executor) {
         this.vertx=vertx;
@@ -46,6 +47,8 @@ public final class PlatformMain {
         String workerToken=env("WORKER_TOKEN");
         if (workerToken.length()<32) throw new IllegalArgumentException("WORKER_TOKEN must contain at least 32 characters");
         db.migrate();
+        CeoConfig ceo=CeoConfig.from(System.getenv(),secureCookie,publicOrigin);
+        CeoStore.revokeUnexpectedSubjects(db,ceo==null?null:ceo.subject());
 
         Vertx vertx=Vertx.vertx();
         ExecutorService executor=Executors.newVirtualThreadPerTaskExecutor();
@@ -60,6 +63,7 @@ public final class PlatformMain {
             int httpPort=port("HTTP_PORT",System.getenv().getOrDefault("PORT","8080"));
             PlatformMain platform=new PlatformMain(vertx,db,
                 secureCookie,publicOrigin,executor);
+            platform.ceoConfig=ceo;
             vertx.createHttpServer().requestHandler(platform.router())
                 .listen(httpPort).toCompletionStage().toCompletableFuture().join();
             Runtime.getRuntime().addShutdownHook(new Thread(()->{
@@ -95,6 +99,7 @@ public final class PlatformMain {
                 async(ctx,()->access.customer(office,customer),session->sessionResponse(ctx,CUSTOMER_COOKIE,session));
             });
         new RestApi(database,this).install(router);
+        new CeoAuth(database,this,ceoConfig).install(router);
         router.route().failureHandler(ctx->json(ctx,ctx.statusCode()>0?ctx.statusCode():500,
             new JsonObject().put("error","Request failed")));
         router.route().handler(ctx->json(ctx,404,new JsonObject().put("error","Not found")));
@@ -105,7 +110,7 @@ public final class PlatformMain {
         HttpServerRequest req=ctx.request();
         String origin=req.getHeader("Origin"), contentType=req.getHeader("Content-Type");
         // Non-simple custom header forces cross-origin fetch to preflight, which this service does not allow.
-        // Also validate Origin when present; non-browser API clients may omit it.
+        // Secure HTTPS contexts require Origin; local HTTP CLI clients may omit it.
         if (!"1".equals(req.getHeader("X-Tiny-Request")) || !allowedOrigin(req,origin)
                 || contentType==null || !contentType.split(";")[0].strip().equalsIgnoreCase("application/json")) {
             json(ctx,403,new JsonObject().put("error","Same-origin JSON request required"));
