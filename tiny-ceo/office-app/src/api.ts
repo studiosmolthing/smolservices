@@ -4,7 +4,7 @@ export type Birb = {
   chatUsed: number; emailUsed: number; chatMax: number; emailMax: number;
 };
 export type BirbRemoval = {id:string;version:string};
-export type ChatMessage = { id: string; sender: string; senderName:string; body: string };
+export type ChatMessage = { id: string; sender: string; senderName:string; body: string; createdAt?: string };
 export type Ticket = {
   id: string; channel: string; chatActive: boolean; retryPaused:boolean; status: string; routingPhase: string; subject: string;
   birbId: string; assigneeName:string; offerId: string; offeredBirbId: string; version: string; messages: ChatMessage[];
@@ -32,7 +32,7 @@ const stateFields = 'id name colour core chatEligible emailEligible destination 
 const policyFields = 'chatLimit emailLimit idleSeconds disconnectSeconds idleStateId disconnectStateId convertEnabled endChatMode version';
 const appearanceFields = 'theme accentColor version';
 const settingsFields = `states { ${stateFields} } policies { ${policyFields} } appearance { ${appearanceFields} }`;
-const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId assigneeName offerId offeredBirbId version messages { id sender senderName body }';
+const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId assigneeName offerId offeredBirbId version messages { id sender senderName body createdAt }';
 async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch(path, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',

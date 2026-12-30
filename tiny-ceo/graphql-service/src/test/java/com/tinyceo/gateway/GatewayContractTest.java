@@ -1,6 +1,7 @@
 package com.tinyceo.gateway;
 
 import com.tinyceo.contracts.Birb;
+import com.tinyceo.contracts.ChatMessage;
 import com.tinyceo.contracts.AppearanceSettings;
 import com.tinyceo.contracts.UpdateAppearanceRequest;
 import com.tinyceo.contracts.BirbRemoval;
@@ -45,17 +46,19 @@ final class GatewayContractTest {
 
     @Test
     void createsTicketUsingCustomerSessionNotOfficeSession() throws Exception {
-        var ticket = Ticket.newBuilder().setId("ticket-1").setVersion(1).setRetryPaused(true).build();
+        var ticket = Ticket.newBuilder().setId("ticket-1").setVersion(1).setRetryPaused(true)
+            .addMessages(ChatMessage.newBuilder().setId("message-1").setCreatedAt("2026-12-31T05:15:00.123Z")).build();
         var schema = schema("tinyceo.v1.TicketRpc/CreateTicket", CUSTOMER, ticket);
         var result = schema.execute(request("""
             mutation {
               createTicket(ticketId:"ticket-1", firstMessageId:"message-1", channel:"CHAT",
                 customerName:"Guest",customerEmail:"guest@example.test",subject:"Seeds",
-                message:"Help") { id version retryPaused messages { id } }
+                message:"Help") { id version retryPaused messages { id createdAt } }
             }
             """, OFFICE, CUSTOMER));
         assertTrue(result.getErrors().isEmpty(), result.getErrors().toString());
-        assertEquals(Map.of("createTicket", Map.of("id", "ticket-1", "version", "1", "retryPaused", true, "messages", List.of())), result.getData());
+        assertEquals(Map.of("createTicket", Map.of("id", "ticket-1", "version", "1", "retryPaused", true, "messages",
+            List.of(Map.of("id","message-1","createdAt","2026-12-31T05:15:00.123Z")))), result.getData());
     }
 
     @Test

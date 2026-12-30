@@ -236,6 +236,6 @@ final class PlatformResolvers {
             Map.entry("offeredBirbId", t.getOfferedBirbId()), Map.entry("version", Long.toString(t.getVersion())),
             Map.entry("chatActive", t.getChatActive()), Map.entry("retryPaused", t.getRetryPaused()),
             Map.entry("assigneeName",t.getAssigneeName()),Map.entry("messages",
-                t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody(), "senderName",m.getSenderName())).toList()));
+                t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody(), "senderName",m.getSenderName(), "createdAt",m.getCreatedAt())).toList()));
     }
 }

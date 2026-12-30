@@ -27,7 +27,7 @@ test('customer reply sends only ticket/message/body and includes historical resp
     const body=JSON.parse(request.body as string);
     assert.deepEqual(body.variables,{ticketId:ticket.id,messageId:'message-id',body:'More seeds please'});
     assert.match(body.query,/customerReply\(ticketId:\$ticketId,messageId:\$messageId,body:\$body\)/);
-    assert.match(body.query,/assigneeName.*messages \{ id sender senderName body \}/s);
+    assert.match(body.query,/assigneeName.*messages \{ id sender senderName body createdAt \}/s);
     return Response.json({data:{customerReply:{...ticket,version:'8'}}});
   });
   assert.equal((await api.customerReply(ticket,'message-id','More seeds please')).version,'8');
