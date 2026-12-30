@@ -1,0 +1,13 @@
+type Birb { id: ID!, name: String!, species: String!, colour: String!, state: String!, connected: Boolean!, room: String!, x: Int!, y: Int!, version: String!, chatUsed: Int!, emailUsed: Int!, chatMax: Int!, emailMax: Int! }
+type ChatMessage { id: ID!, sender: String!, body: String! }
+type Ticket { id: ID!, channel: String!, status: String!, routingPhase: String!, subject: String!, birbId: String!, offerId: String!, offeredBirbId: String!, version: String!, messages: [ChatMessage!]! }
+type Snapshot { birbs: [Birb!]!, tickets: [Ticket!]! }
+type Query { office: Snapshot! }
+type Mutation {
+ recruitBirb(birbId: ID!, name: String!, species: String!, colour: String!): Birb!
+ changeBirbState(birbId: ID!, state: String!, version: String!): Birb!
+ createTicket(ticketId: ID!, firstMessageId: ID!, channel: String!, customerName: String!, customerEmail: String!, subject: String!, message: String!): Ticket!
+ reply(ticketId: ID!, messageId: ID!, birbId: ID!, body: String!): Ticket!
+ acceptOffer(ticketId: ID!, offerId: ID!, version: String!): Ticket!
+ closeTicket(ticketId: ID!, version: String!): Ticket!
+}
