@@ -1,0 +1,1348 @@
+{
+  "$schema": "./room.schema.json",
+  "schemaVersion": "1.0.0",
+  "templateId": "room-hq-v1",
+  "roomId": "hq",
+  "displayName": "Headquarters",
+  "grid": {
+    "orientation": "orthogonal",
+    "width": 40,
+    "height": 30,
+    "tileWidthPx": 32,
+    "tileHeightPx": 32,
+    "origin": "top-left",
+    "units": "tiles"
+  },
+  "ground": [
+    {
+      "asset": "floor_tile",
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 30
+    }
+  ],
+  "objects": [
+    {
+      "id": "wall-n",
+      "asset": "wall",
+      "layer": "architecture",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 40,
+        "h": 1
+      }
+    },
+    {
+      "id": "wall-s-left",
+      "asset": "wall",
+      "layer": "architecture",
+      "rect": {
+        "x": 0,
+        "y": 29,
+        "w": 19,
+        "h": 1
+      }
+    },
+    {
+      "id": "wall-s-right",
+      "asset": "wall",
+      "layer": "architecture",
+      "rect": {
+        "x": 22,
+        "y": 29,
+        "w": 18,
+        "h": 1
+      }
+    },
+    {
+      "id": "wall-west",
+      "asset": "wall",
+      "layer": "architecture",
+      "rect": {
+        "x": 0,
+        "y": 1,
+        "w": 1,
+        "h": 28
+      }
+    },
+    {
+      "id": "wall-east-top",
+      "asset": "wall",
+      "layer": "architecture",
+      "rect": {
+        "x": 39,
+        "y": 1,
+        "w": 1,
+        "h": 15
+      }
+    },
+    {
+      "id": "wall-east-bottom",
+      "asset": "wall",
+      "layer": "architecture",
+      "rect": {
+        "x": 39,
+        "y": 19,
+        "w": 1,
+        "h": 10
+      }
+    },
+    {
+      "id": "window-1",
+      "asset": "window",
+      "layer": "architecture",
+      "rect": {
+        "x": 2,
+        "y": 0,
+        "w": 4,
+        "h": 1
+      },
+      "visualParentId": "wall-n"
+    },
+    {
+      "id": "window-2",
+      "asset": "window",
+      "layer": "architecture",
+      "rect": {
+        "x": 13,
+        "y": 0,
+        "w": 4,
+        "h": 1
+      },
+      "visualParentId": "wall-n"
+    },
+    {
+      "id": "window-3",
+      "asset": "window",
+      "layer": "architecture",
+      "rect": {
+        "x": 23,
+        "y": 0,
+        "w": 4,
+        "h": 1
+      },
+      "visualParentId": "wall-n"
+    },
+    {
+      "id": "window-4",
+      "asset": "window",
+      "layer": "architecture",
+      "rect": {
+        "x": 33,
+        "y": 0,
+        "w": 4,
+        "h": 1
+      },
+      "visualParentId": "wall-n"
+    },
+    {
+      "id": "entry-door",
+      "asset": "door",
+      "layer": "architecture",
+      "rect": {
+        "x": 19,
+        "y": 29,
+        "w": 3,
+        "h": 1
+      },
+      "interaction": {
+        "onClick": "show_exit",
+        "animation": "door_open"
+      }
+    },
+    {
+      "id": "portal-east",
+      "asset": "door",
+      "layer": "architecture",
+      "rect": {
+        "x": 39,
+        "y": 16,
+        "w": 1,
+        "h": 3
+      },
+      "interaction": {
+        "onClick": "switch_room",
+        "animation": "door_open"
+      }
+    },
+    {
+      "id": "desk-1",
+      "asset": "seated_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 11,
+        "y": 5,
+        "w": 4,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation",
+        "animation": "monitor_blink"
+      }
+    },
+    {
+      "id": "desk-1-divider",
+      "asset": "partition",
+      "layer": "furniture",
+      "rect": {
+        "x": 11,
+        "y": 4,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-1-chair",
+      "asset": "office_chair",
+      "layer": "seat",
+      "rect": {
+        "x": 12,
+        "y": 7,
+        "w": 2,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-1-monitor",
+      "asset": "monitor",
+      "layer": "overlay",
+      "rect": {
+        "x": 12,
+        "y": 5,
+        "w": 2,
+        "h": 1
+      },
+      "visualParentId": "desk-1"
+    },
+    {
+      "id": "desk-2",
+      "asset": "seated_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 17,
+        "y": 5,
+        "w": 4,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation",
+        "animation": "monitor_blink"
+      }
+    },
+    {
+      "id": "desk-2-divider",
+      "asset": "partition",
+      "layer": "furniture",
+      "rect": {
+        "x": 17,
+        "y": 4,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-2-chair",
+      "asset": "office_chair",
+      "layer": "seat",
+      "rect": {
+        "x": 18,
+        "y": 7,
+        "w": 2,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-2-monitor",
+      "asset": "monitor",
+      "layer": "overlay",
+      "rect": {
+        "x": 18,
+        "y": 5,
+        "w": 2,
+        "h": 1
+      },
+      "visualParentId": "desk-2"
+    },
+    {
+      "id": "desk-3",
+      "asset": "seated_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 23,
+        "y": 5,
+        "w": 4,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation",
+        "animation": "monitor_blink"
+      }
+    },
+    {
+      "id": "desk-3-divider",
+      "asset": "partition",
+      "layer": "furniture",
+      "rect": {
+        "x": 23,
+        "y": 4,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-3-chair",
+      "asset": "office_chair",
+      "layer": "seat",
+      "rect": {
+        "x": 24,
+        "y": 7,
+        "w": 2,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-3-monitor",
+      "asset": "monitor",
+      "layer": "overlay",
+      "rect": {
+        "x": 24,
+        "y": 5,
+        "w": 2,
+        "h": 1
+      },
+      "visualParentId": "desk-3"
+    },
+    {
+      "id": "desk-4",
+      "asset": "seated_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 11,
+        "y": 13,
+        "w": 4,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation",
+        "animation": "monitor_blink"
+      }
+    },
+    {
+      "id": "desk-4-divider",
+      "asset": "partition",
+      "layer": "furniture",
+      "rect": {
+        "x": 11,
+        "y": 12,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-4-chair",
+      "asset": "office_chair",
+      "layer": "seat",
+      "rect": {
+        "x": 12,
+        "y": 15,
+        "w": 2,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-4-monitor",
+      "asset": "monitor",
+      "layer": "overlay",
+      "rect": {
+        "x": 12,
+        "y": 13,
+        "w": 2,
+        "h": 1
+      },
+      "visualParentId": "desk-4"
+    },
+    {
+      "id": "desk-5",
+      "asset": "seated_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 17,
+        "y": 13,
+        "w": 4,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation",
+        "animation": "monitor_blink"
+      }
+    },
+    {
+      "id": "desk-5-divider",
+      "asset": "partition",
+      "layer": "furniture",
+      "rect": {
+        "x": 17,
+        "y": 12,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-5-chair",
+      "asset": "office_chair",
+      "layer": "seat",
+      "rect": {
+        "x": 18,
+        "y": 15,
+        "w": 2,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-5-monitor",
+      "asset": "monitor",
+      "layer": "overlay",
+      "rect": {
+        "x": 18,
+        "y": 13,
+        "w": 2,
+        "h": 1
+      },
+      "visualParentId": "desk-5"
+    },
+    {
+      "id": "desk-6",
+      "asset": "seated_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 23,
+        "y": 13,
+        "w": 4,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation",
+        "animation": "monitor_blink"
+      }
+    },
+    {
+      "id": "desk-6-divider",
+      "asset": "partition",
+      "layer": "furniture",
+      "rect": {
+        "x": 23,
+        "y": 12,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-6-chair",
+      "asset": "office_chair",
+      "layer": "seat",
+      "rect": {
+        "x": 24,
+        "y": 15,
+        "w": 2,
+        "h": 1
+      }
+    },
+    {
+      "id": "desk-6-monitor",
+      "asset": "monitor",
+      "layer": "overlay",
+      "rect": {
+        "x": 24,
+        "y": 13,
+        "w": 2,
+        "h": 1
+      },
+      "visualParentId": "desk-6"
+    },
+    {
+      "id": "standing-1",
+      "asset": "standing_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 32,
+        "y": 5,
+        "w": 3,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation"
+      }
+    },
+    {
+      "id": "standing-1-laptop",
+      "asset": "laptop",
+      "layer": "overlay",
+      "rect": {
+        "x": 33,
+        "y": 5,
+        "w": 1,
+        "h": 1
+      },
+      "visualParentId": "standing-1"
+    },
+    {
+      "id": "standing-2",
+      "asset": "standing_desk",
+      "layer": "furniture",
+      "rect": {
+        "x": 32,
+        "y": 10,
+        "w": 3,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "select_workstation"
+      }
+    },
+    {
+      "id": "standing-2-laptop",
+      "asset": "laptop",
+      "layer": "overlay",
+      "rect": {
+        "x": 33,
+        "y": 10,
+        "w": 1,
+        "h": 1
+      },
+      "visualParentId": "standing-2"
+    },
+    {
+      "id": "coffee-bar",
+      "asset": "cafe_counter",
+      "layer": "furniture",
+      "rect": {
+        "x": 2,
+        "y": 3,
+        "w": 7,
+        "h": 3
+      },
+      "interaction": {
+        "onClick": "destination_preview"
+      }
+    },
+    {
+      "id": "coffee-machine",
+      "asset": "coffee_machine",
+      "layer": "overlay",
+      "rect": {
+        "x": 3,
+        "y": 3,
+        "w": 2,
+        "h": 2
+      },
+      "visualParentId": "coffee-bar",
+      "interaction": {
+        "onClick": "coffee_brew",
+        "idleAnimation": "coffee_steam"
+      }
+    },
+    {
+      "id": "lounge-rug",
+      "asset": "rug",
+      "layer": "ground_decor",
+      "rect": {
+        "x": 1,
+        "y": 9,
+        "w": 7,
+        "h": 6
+      }
+    },
+    {
+      "id": "lounge-sofa",
+      "asset": "sofa_blue",
+      "layer": "furniture",
+      "rect": {
+        "x": 2,
+        "y": 10,
+        "w": 5,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "sofa_bounce"
+      }
+    },
+    {
+      "id": "lounge-table",
+      "asset": "coffee_table",
+      "layer": "furniture",
+      "rect": {
+        "x": 3,
+        "y": 14,
+        "w": 3,
+        "h": 1
+      }
+    },
+    {
+      "id": "foosball",
+      "asset": "foosball",
+      "layer": "furniture",
+      "rect": {
+        "x": 30,
+        "y": 17,
+        "w": 5,
+        "h": 3
+      },
+      "interaction": {
+        "onClick": "foosball_spin"
+      }
+    },
+    {
+      "id": "gym-mat",
+      "asset": "gym_mat",
+      "layer": "ground_decor",
+      "rect": {
+        "x": 2,
+        "y": 22,
+        "w": 7,
+        "h": 5
+      }
+    },
+    {
+      "id": "boxing-bag",
+      "asset": "boxing_bag",
+      "layer": "furniture",
+      "rect": {
+        "x": 3,
+        "y": 23,
+        "w": 2,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "boxing_bag_sway"
+      }
+    },
+    {
+      "id": "table-tennis",
+      "asset": "table_tennis",
+      "layer": "furniture",
+      "rect": {
+        "x": 27,
+        "y": 23,
+        "w": 6,
+        "h": 3
+      },
+      "interaction": {
+        "onClick": "ping_pong"
+      }
+    },
+    {
+      "id": "recruit-capsule",
+      "asset": "recruit_capsule",
+      "layer": "furniture",
+      "rect": {
+        "x": 11,
+        "y": 26,
+        "w": 2,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "recruit_reveal",
+        "animation": "capsule_open"
+      }
+    },
+    {
+      "id": "shelf-1",
+      "asset": "bookshelf",
+      "layer": "furniture",
+      "rect": {
+        "x": 5,
+        "y": 1,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "shelf-2",
+      "asset": "bookshelf",
+      "layer": "furniture",
+      "rect": {
+        "x": 27,
+        "y": 1,
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "id": "water-cooler",
+      "asset": "water_cooler",
+      "layer": "furniture",
+      "rect": {
+        "x": 36,
+        "y": 2,
+        "w": 1,
+        "h": 2
+      },
+      "interaction": {
+        "onClick": "water_bubble"
+      }
+    },
+    {
+      "id": "plant-1",
+      "asset": "plant_pot",
+      "layer": "furniture",
+      "rect": {
+        "x": 9,
+        "y": 2,
+        "w": 1,
+        "h": 1
+      },
+      "interaction": {
+        "onClick": "plant_wiggle",
+        "idleAnimation": "plant_sway"
+      }
+    },
+    {
+      "id": "plant-2",
+      "asset": "plant_pot",
+      "layer": "furniture",
+      "rect": {
+        "x": 2,
+        "y": 19,
+        "w": 1,
+        "h": 1
+      },
+      "interaction": {
+        "onClick": "plant_wiggle",
+        "idleAnimation": "plant_sway"
+      }
+    },
+    {
+      "id": "plant-3",
+      "asset": "plant_pot",
+      "layer": "furniture",
+      "rect": {
+        "x": 37,
+        "y": 24,
+        "w": 1,
+        "h": 1
+      },
+      "interaction": {
+        "onClick": "plant_wiggle",
+        "idleAnimation": "plant_sway"
+      }
+    }
+  ],
+  "collision": [
+    {
+      "objectId": "wall-n",
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 1
+    },
+    {
+      "objectId": "wall-s-left",
+      "x": 0,
+      "y": 29,
+      "w": 19,
+      "h": 1
+    },
+    {
+      "objectId": "wall-s-right",
+      "x": 22,
+      "y": 29,
+      "w": 18,
+      "h": 1
+    },
+    {
+      "objectId": "wall-west",
+      "x": 0,
+      "y": 1,
+      "w": 1,
+      "h": 28
+    },
+    {
+      "objectId": "wall-east-top",
+      "x": 39,
+      "y": 1,
+      "w": 1,
+      "h": 15
+    },
+    {
+      "objectId": "wall-east-bottom",
+      "x": 39,
+      "y": 19,
+      "w": 1,
+      "h": 10
+    },
+    {
+      "objectId": "desk-1",
+      "x": 11,
+      "y": 5,
+      "w": 4,
+      "h": 2
+    },
+    {
+      "objectId": "desk-1-divider",
+      "x": 11,
+      "y": 4,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "desk-2",
+      "x": 17,
+      "y": 5,
+      "w": 4,
+      "h": 2
+    },
+    {
+      "objectId": "desk-2-divider",
+      "x": 17,
+      "y": 4,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "desk-3",
+      "x": 23,
+      "y": 5,
+      "w": 4,
+      "h": 2
+    },
+    {
+      "objectId": "desk-3-divider",
+      "x": 23,
+      "y": 4,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "desk-4",
+      "x": 11,
+      "y": 13,
+      "w": 4,
+      "h": 2
+    },
+    {
+      "objectId": "desk-4-divider",
+      "x": 11,
+      "y": 12,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "desk-5",
+      "x": 17,
+      "y": 13,
+      "w": 4,
+      "h": 2
+    },
+    {
+      "objectId": "desk-5-divider",
+      "x": 17,
+      "y": 12,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "desk-6",
+      "x": 23,
+      "y": 13,
+      "w": 4,
+      "h": 2
+    },
+    {
+      "objectId": "desk-6-divider",
+      "x": 23,
+      "y": 12,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "standing-1",
+      "x": 32,
+      "y": 5,
+      "w": 3,
+      "h": 2
+    },
+    {
+      "objectId": "standing-2",
+      "x": 32,
+      "y": 10,
+      "w": 3,
+      "h": 2
+    },
+    {
+      "objectId": "coffee-bar",
+      "x": 2,
+      "y": 3,
+      "w": 7,
+      "h": 3
+    },
+    {
+      "objectId": "lounge-sofa",
+      "x": 2,
+      "y": 10,
+      "w": 5,
+      "h": 2
+    },
+    {
+      "objectId": "lounge-table",
+      "x": 3,
+      "y": 14,
+      "w": 3,
+      "h": 1
+    },
+    {
+      "objectId": "foosball",
+      "x": 30,
+      "y": 17,
+      "w": 5,
+      "h": 3
+    },
+    {
+      "objectId": "boxing-bag",
+      "x": 3,
+      "y": 23,
+      "w": 2,
+      "h": 2
+    },
+    {
+      "objectId": "table-tennis",
+      "x": 27,
+      "y": 23,
+      "w": 6,
+      "h": 3
+    },
+    {
+      "objectId": "recruit-capsule",
+      "x": 11,
+      "y": 26,
+      "w": 2,
+      "h": 2
+    },
+    {
+      "objectId": "shelf-1",
+      "x": 5,
+      "y": 1,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "shelf-2",
+      "x": 27,
+      "y": 1,
+      "w": 4,
+      "h": 1
+    },
+    {
+      "objectId": "water-cooler",
+      "x": 36,
+      "y": 2,
+      "w": 1,
+      "h": 2
+    },
+    {
+      "objectId": "plant-1",
+      "x": 9,
+      "y": 2,
+      "w": 1,
+      "h": 1
+    },
+    {
+      "objectId": "plant-2",
+      "x": 2,
+      "y": 19,
+      "w": 1,
+      "h": 1
+    },
+    {
+      "objectId": "plant-3",
+      "x": 37,
+      "y": 24,
+      "w": 1,
+      "h": 1
+    }
+  ],
+  "destinations": [
+    {
+      "id": "exit",
+      "name": "Exit",
+      "action": "Leave",
+      "kind": "exit",
+      "objectId": "entry-door",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "exit-slot",
+          "tile": {
+            "x": 20,
+            "y": 28
+          },
+          "facing": "south"
+        }
+      ]
+    },
+    {
+      "id": "desk-1",
+      "name": "Desk 1",
+      "action": "Work",
+      "kind": "seated_work",
+      "objectId": "desk-1",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "desk-1-slot",
+          "tile": {
+            "x": 13,
+            "y": 7
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "desk-2",
+      "name": "Desk 2",
+      "action": "Work",
+      "kind": "seated_work",
+      "objectId": "desk-2",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "desk-2-slot",
+          "tile": {
+            "x": 19,
+            "y": 7
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "desk-3",
+      "name": "Desk 3",
+      "action": "Work",
+      "kind": "seated_work",
+      "objectId": "desk-3",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "desk-3-slot",
+          "tile": {
+            "x": 25,
+            "y": 7
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "desk-4",
+      "name": "Desk 4",
+      "action": "Work",
+      "kind": "seated_work",
+      "objectId": "desk-4",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "desk-4-slot",
+          "tile": {
+            "x": 13,
+            "y": 15
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "desk-5",
+      "name": "Desk 5",
+      "action": "Work",
+      "kind": "seated_work",
+      "objectId": "desk-5",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "desk-5-slot",
+          "tile": {
+            "x": 19,
+            "y": 15
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "desk-6",
+      "name": "Desk 6",
+      "action": "Work",
+      "kind": "seated_work",
+      "objectId": "desk-6",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "desk-6-slot",
+          "tile": {
+            "x": 25,
+            "y": 15
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "standing-1",
+      "name": "Standing workstation 1",
+      "action": "Work standing",
+      "kind": "standing_work",
+      "objectId": "standing-1",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "standing-1-slot",
+          "tile": {
+            "x": 33,
+            "y": 7
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "standing-2",
+      "name": "Standing workstation 2",
+      "action": "Work standing",
+      "kind": "standing_work",
+      "objectId": "standing-2",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "standing-2-slot",
+          "tile": {
+            "x": 33,
+            "y": 12
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "cafe",
+      "name": "Coffee bar",
+      "action": "Sip",
+      "kind": "leisure",
+      "objectId": "coffee-bar",
+      "capacity": 2,
+      "arrivalSlots": [
+        {
+          "id": "cafe-1",
+          "tile": {
+            "x": 4,
+            "y": 6
+          },
+          "facing": "north"
+        },
+        {
+          "id": "cafe-2",
+          "tile": {
+            "x": 7,
+            "y": 6
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "sofa",
+      "name": "Sofa",
+      "action": "Sleep",
+      "kind": "leisure",
+      "objectId": "lounge-sofa",
+      "capacity": 2,
+      "arrivalSlots": [
+        {
+          "id": "sofa-1",
+          "tile": {
+            "x": 3,
+            "y": 12
+          },
+          "facing": "north"
+        },
+        {
+          "id": "sofa-2",
+          "tile": {
+            "x": 5,
+            "y": 12
+          },
+          "facing": "north"
+        }
+      ]
+    },
+    {
+      "id": "foosball",
+      "name": "Foosball",
+      "action": "Play",
+      "kind": "leisure",
+      "objectId": "foosball",
+      "capacity": 2,
+      "arrivalSlots": [
+        {
+          "id": "foosball-1",
+          "tile": {
+            "x": 29,
+            "y": 18
+          },
+          "facing": "east"
+        },
+        {
+          "id": "foosball-2",
+          "tile": {
+            "x": 35,
+            "y": 18
+          },
+          "facing": "west"
+        }
+      ]
+    },
+    {
+      "id": "muay-thai",
+      "name": "Muay Thai",
+      "action": "Train",
+      "kind": "leisure",
+      "objectId": "boxing-bag",
+      "capacity": 2,
+      "arrivalSlots": [
+        {
+          "id": "muay-thai-1",
+          "tile": {
+            "x": 5,
+            "y": 24
+          },
+          "facing": "west"
+        },
+        {
+          "id": "muay-thai-2",
+          "tile": {
+            "x": 7,
+            "y": 24
+          },
+          "facing": "west"
+        }
+      ]
+    },
+    {
+      "id": "table-tennis",
+      "name": "Table tennis",
+      "action": "Play ping-pong",
+      "kind": "leisure",
+      "objectId": "table-tennis",
+      "capacity": 2,
+      "arrivalSlots": [
+        {
+          "id": "tennis-1",
+          "tile": {
+            "x": 26,
+            "y": 24
+          },
+          "facing": "east"
+        },
+        {
+          "id": "tennis-2",
+          "tile": {
+            "x": 33,
+            "y": 24
+          },
+          "facing": "west"
+        }
+      ]
+    },
+    {
+      "id": "recruit-spawn",
+      "name": "New birb spawn",
+      "action": "Appear",
+      "kind": "spawn",
+      "objectId": "recruit-capsule",
+      "capacity": 1,
+      "arrivalSlots": [
+        {
+          "id": "recruit-slot",
+          "tile": {
+            "x": 13,
+            "y": 27
+          },
+          "facing": "east"
+        }
+      ]
+    }
+  ],
+  "portals": [
+    {
+      "id": "portal-east",
+      "objectId": "portal-east",
+      "triggerTiles": [
+        {
+          "x": 39,
+          "y": 16
+        },
+        {
+          "x": 39,
+          "y": 17
+        },
+        {
+          "x": 39,
+          "y": 18
+        }
+      ],
+      "arrivalTile": {
+        "x": 38,
+        "y": 17
+      },
+      "targetRoomId": "annex",
+      "targetPortalId": "portal-west",
+      "facingOnArrival": "west"
+    }
+  ],
+  "entrance": {
+    "id": "entry",
+    "tile": {
+      "x": 20,
+      "y": 28
+    },
+    "facing": "north",
+    "doorObjectId": "entry-door"
+  },
+  "waitingSlots": [
+    {
+      "id": "wait-1",
+      "tile": {
+        "x": 18,
+        "y": 27
+      },
+      "facing": "north"
+    },
+    {
+      "id": "wait-2",
+      "tile": {
+        "x": 19,
+        "y": 27
+      },
+      "facing": "north"
+    },
+    {
+      "id": "wait-3",
+      "tile": {
+        "x": 20,
+        "y": 27
+      },
+      "facing": "north"
+    },
+    {
+      "id": "wait-4",
+      "tile": {
+        "x": 21,
+        "y": 27
+      },
+      "facing": "north"
+    }
+  ],
+  "notes": "Logical blueprint: object display dimensions indicate intended footprint, not source PNG bounds. Rendering/asset fitting occurs in the scene."
+}

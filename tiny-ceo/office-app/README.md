@@ -1,0 +1,23 @@
+# office-app
+
+React + Phaser client for Tiny CEO. Uses the shared GraphQL contract and same-origin, cookie-based sessions. No fake API or seeded customer data in the production client.
+
+## Local development
+
+From `tiny-ceo`, use the Docker Compose stack to start the real gateway, backend and office. For frontend-only compilation:
+
+```sh
+cd office-app
+npm ci
+npm test
+npm run build
+```
+
+- The pathfinding tests cover shortest paths, blocked routes and sprite resolution.
+- `tests/ui-smoke.py` uses Playwright Chromium with isolated GraphQL fixtures for desktop/mobile interactions. It does **not** prove the backend works.
+- To run it, install Python Playwright and its Chromium browser, build the app, then run `python tests/ui-smoke.py`. Screenshots are written to `test-results/`.
+- The PWA precaches only the compiled static app, room blueprints and original sprite assets. API calls and private office data are never cached. The static shell is available offline after initial installation, but all business operations require the backend.
+
+## Current scope
+
+Recruit birbs, change core states, view roster/capacity, create chat/email tickets, accept, reply and close. Settings currently support device appearance; custom routing policies and additional ticket/customer actions depend on later backend contracts.
