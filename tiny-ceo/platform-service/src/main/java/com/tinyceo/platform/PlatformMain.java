@@ -94,13 +94,14 @@ public final class PlatformMain {
                 String office=cookie(ctx.request(),OFFICE_COOKIE),customer=cookie(ctx.request(),CUSTOMER_COOKIE);
                 async(ctx,()->access.customer(office,customer),session->sessionResponse(ctx,CUSTOMER_COOKIE,session));
             });
+        new RestApi(database,this).install(router);
         router.route().failureHandler(ctx->json(ctx,ctx.statusCode()>0?ctx.statusCode():500,
             new JsonObject().put("error","Request failed")));
         router.route().handler(ctx->json(ctx,404,new JsonObject().put("error","Not found")));
         return router;
     }
 
-    private void unsafeRequest(RoutingContext ctx) {
+    void unsafeRequest(RoutingContext ctx) {
         HttpServerRequest req=ctx.request();
         String origin=req.getHeader("Origin"), contentType=req.getHeader("Content-Type");
         // Non-simple custom header forces cross-origin fetch to preflight, which this service does not allow.
@@ -144,7 +145,7 @@ public final class PlatformMain {
         json(ctx,200,new JsonObject().put("ok",true).put("workspaceId",session.actor().workspace().toString()));
     }
 
-    private static String cookie(HttpServerRequest req,String name) {
+    static String cookie(HttpServerRequest req,String name) {
         String header=req.getHeader("Cookie");
         if (header==null || header.length()>4096) return null;
         String result=null;
@@ -158,7 +159,7 @@ public final class PlatformMain {
         return result;
     }
 
-    private <T> void async(RoutingContext ctx,Supplier<T> task,java.util.function.Consumer<T> success) {
+    <T> void async(RoutingContext ctx,Supplier<T> task,java.util.function.Consumer<T> success) {
         io.vertx.core.Context context=Vertx.currentContext();
         executor.submit(()->{
             try {
@@ -185,7 +186,7 @@ public final class PlatformMain {
         };
     }
 
-    private static void json(RoutingContext ctx,int status,JsonObject body) {
+    static void json(RoutingContext ctx,int status,JsonObject body) {
         if (!ctx.response().ended()) {
             ctx.response().setStatusCode(status).putHeader("Content-Type","application/json")
                 .putHeader("Cache-Control","no-store").putHeader("X-Content-Type-Options","nosniff").end(body.encode());
