@@ -1,0 +1,29 @@
+# EXAMPLE ONLY: not included in the local deployment.
+# Requires a running CDC/Kafka deployment, Kafka exporter, Prometheus and an external
+# metrics adapter exposing tinyceo_kafka_consumer_lag. Never apply without those prerequisites.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: event-worker
+  namespace: tiny-ceo
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: event-worker
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: External
+      external:
+        metric:
+          name: tinyceo_kafka_consumer_lag
+          selector:
+            matchLabels:
+              consumergroup: tinyceo-routing-v1
+        target:
+          type: AverageValue
+          averageValue: "100"
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300

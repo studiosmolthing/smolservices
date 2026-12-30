@@ -38,6 +38,22 @@ final class GatewaySecurityTest {
     }
 
     @Test
+    void acceptsJdkCookieManagerHeadersButRejectsMalformedOrDuplicateTokens() {
+        String raw=String.join("; ",java.util.List.of("$Version=\"1\"",
+            " tiny_office = \""+TOKEN+"\";$Path=\"/\";$Domain=\"127.0.0.1\"",
+            "tiny_customer="+OTHER));
+        assertEquals(TOKEN,GatewayMain.cookie(raw,"tiny_office"));
+        assertEquals(OTHER,GatewayMain.cookie(raw,"tiny_customer"));
+        assertNull(GatewayMain.cookie("tiny_office=\""+TOKEN,"tiny_office"));
+        assertNull(GatewayMain.cookie("tiny_office="+TOKEN+"\"","tiny_office"));
+        assertNull(GatewayMain.cookie("tiny_office=\"\""+TOKEN+"\"\"","tiny_office"));
+        assertNull(GatewayMain.cookie("tiny_office; tiny_office="+TOKEN,"tiny_office"));
+        assertNull(GatewayMain.cookie(String.join("; ",java.util.List.of("tiny_office=\""+TOKEN+"\"","tiny_office="+OTHER)),"tiny_office"));
+        assertNull(GatewayMain.cookie("tiny_office="+TOKEN+"; tiny_office="+TOKEN,"tiny_office"));
+        assertNull(GatewayMain.cookie("tiny_office="+TOKEN+"; unrelated="+"X".repeat(4096),"tiny_office"));
+    }
+
+    @Test
     void mapsPlatformFailuresToSafePublicMessages() {
         assertEquals("Session expired. Refresh the office.", PlatformResolvers.publicMessage(Status.Code.UNAUTHENTICATED));
         assertEquals("The office changed. Refresh and try again.", PlatformResolvers.publicMessage(Status.Code.ABORTED));

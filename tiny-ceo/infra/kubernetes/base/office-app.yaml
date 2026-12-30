@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: office-app
+spec:
+  type: ClusterIP
+  selector:
+    app: office-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: office-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: office-app
+  template:
+    metadata:
+      labels:
+        app: office-app
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: office-app
+          image: tinyceo/office-app:local
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 24
+          # Static readiness stays independent of backend availability.
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 15
