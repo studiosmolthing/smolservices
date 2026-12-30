@@ -17,5 +17,14 @@ if [[ ! -e .env ]]; then
     fi
   } > .env
 fi
+if [[ -n "${CODESPACE_NAME:-}" && -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]]; then
+  # Use the current forwarded HTTPS origin even if an earlier run created .env.
+  export COOKIE_SECURE=true
+  export PUBLIC_ORIGIN="https://${CODESPACE_NAME}-8080.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}"
+fi
 docker compose up -d --build
-echo "Office: http://localhost:8080 (Codespaces: use private forwarded port 8080)."
+if [[ -n "${CODESPACE_NAME:-}" && -n "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-}" ]]; then
+  echo "Private forwarded URL: ${PUBLIC_ORIGIN}"
+else
+  echo "Office: http://localhost:8080"
+fi
