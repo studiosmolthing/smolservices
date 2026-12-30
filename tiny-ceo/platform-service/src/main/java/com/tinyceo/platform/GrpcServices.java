@@ -17,12 +17,14 @@ final class GrpcServices implements ServerInterceptor {
     private final OfficeStore office;
     private final TicketStore tickets;
     private final RoutingStore routing;
+    private final PresenceStore presence;
     private final String workerToken;
 
     GrpcServices(Database db, String workerToken) {
         tickets=new TicketStore(db);
         office=new OfficeStore(db,tickets);
         routing=new RoutingStore(db,tickets);
+        presence=new PresenceStore(db,tickets);
         this.workerToken=workerToken;
     }
 
@@ -43,6 +45,12 @@ final class GrpcServices implements ServerInterceptor {
             }
             @Override public void changeState(StateRequest r,StreamObserver<Birb> response) {
                 respond(response,()->office.changeState(SESSION.get(),r));
+            }
+            @Override public void setLaptopConnection(LaptopConnectionRequest r,StreamObserver<Birb> response) {
+                respond(response,()->presence.setLaptop(SESSION.get(),r));
+            }
+            @Override public void setAtDesk(DeskPresenceRequest r,StreamObserver<Birb> response) {
+                respond(response,()->presence.setAtDesk(SESSION.get(),r));
             }
         };
     }

@@ -25,7 +25,7 @@ final class OfficeStore {
 
     private static final String BIRBS = """
         SELECT b.birb_id,b.name,b.breed,b.colour,s.name AS state,bs.connected,b.version,
-               rm.map_key,COALESCE(d.tile_x,sp.tile_x) AS tile_x,COALESCE(d.tile_y,sp.tile_y) AS tile_y,
+               bs.at_desk,bs.idle_due_at,bs.disconnect_due_at,rm.map_key,COALESCE(d.tile_x,sp.tile_x) AS tile_x,COALESCE(d.tile_y,sp.tile_y) AS tile_y,
                cc.used AS chat_used, ec.used AS email_used,cc.max_slots AS chat_max,ec.max_slots AS email_max
         FROM birbs b
         JOIN states s ON s.workspace_id=b.workspace_id AND s.state_id=b.state_id
@@ -82,7 +82,10 @@ final class OfficeStore {
                 VALUES (?,?,?,?,?,?,?)
                 """,workspace,id,name,breed,colour,offline,digest(name,breed,colour));
             execute(c,"UPDATE work_spots SET birb_id=? WHERE workspace_id=? AND spot_id=?",id,workspace,spot);
-            execute(c,"INSERT INTO birb_sessions(workspace_id,birb_id,connected) VALUES (?,?,FALSE)",workspace,id);
+            execute(c,"""
+                INSERT INTO birb_sessions(workspace_id,birb_id,connected,at_desk,last_heartbeat_at,last_activity_at)
+                VALUES (?,?,TRUE,TRUE,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3))
+                """,workspace,id);
             execute(c,"""
                 INSERT INTO channel_capacity(workspace_id,birb_id,channel,max_slots)
                 SELECT workspace_id,?,'CHAT',chat_limit FROM policies WHERE workspace_id=?
@@ -103,32 +106,13 @@ final class OfficeStore {
             if (before.getState().equals(state) && before.getVersion()==r.getExpectedVersion()+1) return before;
             version(r.getExpectedVersion(),before.getVersion());
             if (before.getState().equals(state)) return before;
-            UUID destination = null;
-            if (!state.equals("ONLINE")) {
-                destination = one(c,"""
-                    SELECT d.destination_id FROM destinations d
-                    JOIN work_spots sp ON sp.workspace_id=d.workspace_id AND sp.room_id=d.room_id AND sp.birb_id=?
-                    WHERE d.workspace_id=? AND d.kind=? AND d.deleted_at IS NULL
-                    AND NOT EXISTS(SELECT 1 FROM birbs b WHERE b.workspace_id=d.workspace_id
-                        AND b.destination_id=d.destination_id AND b.deleted_at IS NULL AND b.birb_id<>?)
-                    ORDER BY d.tile_x,d.tile_y LIMIT 1
-                    """,row->uuid(row,"destination_id"),id,workspace,state.equals("AWAY")?"COFFEE":"SOFA",id);
-            }
-            execute(c,"UPDATE birbs SET state_id=?,destination_id=?,version=version+1 WHERE workspace_id=? AND birb_id=?",
-                stateId(c,workspace,state),destination,workspace,id);
-            execute(c,"""
-                UPDATE birb_sessions SET connected=?,last_activity_at=UTC_TIMESTAMP(3),version=version+1
-                WHERE workspace_id=? AND birb_id=?
-                """,state.equals("ONLINE"),workspace,id);
-            // Pending offers cannot be accepted when the new state no longer allows the channel.
-            tickets.releaseIneligibleOffers(c,workspace,id);
-            wakeBoth(c,workspace);
-            event(c,workspace,id,"birb",before.getVersion()+1,"BIRB_STATE_CHANGED");
+            PresenceStore.applyState(c,workspace,id,before,stateId(c,workspace,state),state,
+                "BIRB_STATE_CHANGED",false,tickets);
             return birb(c,workspace,id);
         });
     }
 
-    private static UUID stateId(Connection c, UUID workspace, String state) throws SQLException {
+    static UUID stateId(Connection c, UUID workspace, String state) throws SQLException {
         return exists(one(c,"SELECT state_id FROM states WHERE workspace_id=? AND name=? AND deleted_at IS NULL",
             row->uuid(row,"state_id"),workspace,state),"State unavailable");
     }
@@ -141,15 +125,20 @@ final class OfficeStore {
             """,row->uuid(row,"spot_id"),workspace);
     }
 
-    private static Birb birb(Connection c, UUID workspace, UUID id) throws SQLException {
+    static Birb birb(Connection c, UUID workspace, UUID id) throws SQLException {
         return exists(one(c,BIRBS+" AND b.birb_id=?",OfficeStore::map,workspace,id),"Birb not found");
     }
 
     private static Birb map(ResultSet r) throws SQLException {
         return Birb.newBuilder().setId(id(r,"birb_id")).setName(r.getString("name"))
             .setSpecies(r.getString("breed")).setColour(r.getString("colour")).setState(r.getString("state"))
-            .setConnected(r.getBoolean("connected")).setRoom(r.getString("map_key")).setX(r.getInt("tile_x"))
+            .setConnected(r.getBoolean("connected")).setAtDesk(r.getBoolean("at_desk"))
+            .setIdleDueAt(utc(r,"idle_due_at")).setDisconnectDueAt(utc(r,"disconnect_due_at")).setRoom(r.getString("map_key")).setX(r.getInt("tile_x"))
             .setY(r.getInt("tile_y")).setVersion(r.getLong("version")).setChatUsed(r.getInt("chat_used"))
             .setEmailUsed(r.getInt("email_used")).setChatMax(r.getInt("chat_max")).setEmailMax(r.getInt("email_max")).build();
+    }
+    private static String utc(ResultSet r,String column) throws SQLException {
+        java.time.LocalDateTime value=r.getObject(column,java.time.LocalDateTime.class);
+        return value==null?"":value.toInstant(java.time.ZoneOffset.UTC).toString();
     }
 }
