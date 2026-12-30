@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import {api,type Birb,type Channel,type Ticket,type NewTicket} from './api';
 import {states,titleCase,varieties} from './model';
 import {Sprite} from './Sprite';
+import {PresenceControls} from './PresenceControls';
 type Mutate = <T>(action:()=>Promise<T>)=>Promise<T|undefined>;
 export function Modal({title,children,onClose,wide=false,error}:{title:string;children:ReactNode;onClose:()=>void;wide?:boolean;error?:string}) {
   const ref=useRef<HTMLDialogElement>(null);
@@ -56,9 +57,10 @@ export function InboxDialog({birb,tickets,birbs,onClose,mutate,busy,disabled,err
   }
   return <Modal title={birb?`${birb.name}’s inbox`:'Office inbox'} onClose={onClose} wide error={error}>
     <div className="inbox-heading">{birb&&<Sprite species={birb.species} colour={birb.colour} size={48}/>}<div><h2>{birb?birb.name:'All tickets'}</h2><p>{visible.length} ticket{visible.length===1?'':'s'}</p></div>{birb&&<span className={'status '+birb.state.toLowerCase()}>{titleCase(birb.state)}</span>}</div>
+    {birb&&<div className="inbox-presence"><PresenceControls birb={birb} mutate={mutate} busy={busy} disabled={disabled}/><small className="muted">Laptop and desk activity are separate from availability.</small></div>}
     <div className="inbox-layout">
       <nav className="ticket-list" aria-label="Tickets">{visible.length===0?<p className="muted">No tickets yet.</p>:visible.map(t=><button key={t.id} className={ticket?.id===t.id?'selected':''} onClick={()=>{setId(t.id);setReply('');replyId.current=crypto.randomUUID();}}>
-        <span>{t.channel==='CHAT'?'💬':'✉️'} {t.subject||'Customer question'}</span><small>{titleCase(t.status)} · {titleCase(t.routingPhase)}</small>
+        <span>{t.channel==='CHAT'?'💬':'✉️'} {t.subject||'Customer question'}</span><small>{titleCase(t.status)} · {titleCase(t.routingPhase)}{t.channel==='CHAT'&&!t.chatActive&&t.status!=='CLOSED'?' · Inactive chat':''}</small>
       </button>)}</nav>
       {ticket?<article className="conversation">
         <h3>{ticket.subject||'Customer question'}</h3><p className="muted ticket-id">#{ticket.id.slice(0,8)}</p>
@@ -68,7 +70,7 @@ export function InboxDialog({birb,tickets,birbs,onClose,mutate,busy,disabled,err
         {ticket.status==='CLOSED'&&<p className="closed">✓ This ticket is closed.</p>}
         {ticket.routingPhase==='QUEUED'&&ticket.status!=='CLOSED'&&<p className="muted">Waiting for an available birb.</p>}
       </article>:<article className="empty"><span>✉</span><h3>A quiet day!</h3><p>Open Ask a Birb to create a ticket.</p></article>}
-      {ticket&&<aside className="ticket-details"><h3>Details</h3><dl><dt>Channel</dt><dd>{titleCase(ticket.channel)}</dd><dt>Status</dt><dd>{titleCase(ticket.status)}</dd><dt>Assignment</dt><dd>{assigned?.name||offered?.name||'Unassigned'}</dd><dt>Routing</dt><dd>{titleCase(ticket.routingPhase)}</dd></dl></aside>}
+      {ticket&&<aside className="ticket-details"><h3>Details</h3><dl><dt>Channel</dt><dd>{titleCase(ticket.channel)}{ticket.channel==='CHAT'&&<small className="channel-activity">{ticket.chatActive?'Active conversation':'Inactive conversation'}</small>}</dd><dt>Status</dt><dd>{titleCase(ticket.status)}</dd><dt>Assignment</dt><dd>{assigned?.name||offered?.name||'Unassigned'}</dd><dt>Routing</dt><dd>{titleCase(ticket.routingPhase)}</dd></dl></aside>}
     </div>
   </Modal>;
 }
@@ -89,7 +91,7 @@ export function AskBirb({tickets,onClose,mutate,busy,disabled,error}:{tickets:Ti
     {error&&<p className="dialog-error" role="alert">{error}</p>}
     {ticket?<div className="chat-content"><div className="chat-ticket-head"><h3>{ticket.subject}</h3><span className="status">{titleCase(ticket.status)}</span></div><div className="customer-messages">
       {ticket.messages.map(m=><div className={m.sender.toUpperCase()==='BIRB'?'message from-birb':'message'} key={m.id}><strong>{m.sender.toUpperCase()==='BIRB'?'Birb':'You'}</strong><p>{m.body}</p></div>)}
-      {ticket.status==='CLOSED'?<p className="closed">Thanks for visiting! Your ticket has been closed.</p>:<p className="muted">{ticket.routingPhase==='QUEUED'?'Waiting for an available birb…':ticket.routingPhase==='OFFERED'?'A birb is checking your ticket…':'Your birb will reply here.'}</p>}
+      {ticket.status==='CLOSED'?<p className="closed">Thanks for visiting! Your ticket has been closed.</p>:ticket.channel==='CHAT'&&!ticket.chatActive?<p className="muted">This chat is inactive. The ticket is still {titleCase(ticket.status).toLowerCase()}.</p>:<p className="muted">{ticket.routingPhase==='QUEUED'?'Waiting for an available birb…':ticket.routingPhase==='OFFERED'?'A birb is checking your ticket…':'Your birb will reply here.'}</p>}
       </div><button className="secondary full-width" onClick={reset}>Start a new {titleCase(channel).toLowerCase()}</button></div>:<form className="dialog-form" onSubmit={submit}>
       <p>Hi! What can our tiny team help with?</p>
       <div className="state-buttons">{(['CHAT','EMAIL'] as Channel[]).map(value=><button key={value} type="button" className={channel===value?'selected':''} onClick={()=>setChannel(value)}>{value==='CHAT'?'💬 Chat':'✉ Email'}</button>)}</div>

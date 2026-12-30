@@ -50,3 +50,15 @@ export function findPath(start: Tile, end: Tile, grid: RoomBlueprint['grid'], co
   }
   return null;
 }
+
+// Presence is separate from the availability selected by the birb or a timeout rule.
+export type Presence = {state: string; connected: boolean; atDesk: boolean};
+export function presenceLabels(birb: Presence) {
+  const laptop = birb.connected ? 'Laptop open' : 'Laptop closed · disconnected';
+  const location = birb.atDesk ? 'At desk' : 'Away from desk · idle';
+  return {laptop, location};
+}
+export function mapAvailabilityLabel(birb: Presence) {
+  const details = [!birb.connected && 'DISCONNECTED', !birb.atDesk && 'IDLE'].filter(Boolean);
+  return [birb.state.toUpperCase(), ...details].join(' · ');
+}

@@ -39,15 +39,24 @@ with sync_playwright() as p:
    route.fulfill(status=200,json={'data':{'office':{'birbs':birbs,'tickets':tickets}}});return
   if 'recruitBirb(' in q:
    seen.append('recruitBirb')
-   b={'id':v['birbId'],'name':v['name'],'species':v['species'],'colour':v['colour'],'state':'OFFLINE','connected':False,'room':'Headquarters','x':13,'y':7,'version':'1','chatUsed':0,'emailUsed':0,'chatMax':5,'emailMax':5}
+   b={'id':v['birbId'],'name':v['name'],'species':v['species'],'colour':v['colour'],'state':'OFFLINE','connected':True,'atDesk':True,'room':'Headquarters','x':13,'y':7,'version':'1','chatUsed':0,'emailUsed':0,'chatMax':5,'emailMax':5}
    birbs.append(b);key='recruitBirb';data=b
   elif 'changeBirbState(' in q:
    seen.append('changeBirbState');assert v['state']=='ONLINE'
    b=next(b for b in birbs if b['id']==v['birbId']);b.update(state='ONLINE',connected=True,version='2');key='changeBirbState';data=b
+  elif 'setLaptopConnection(' in q:
+   seen.append('setLaptopConnection');b=next(b for b in birbs if b['id']==v['birbId'])
+   assert v['version']==b['version']
+   b.update(connected=v['connected'],version=str(int(b['version'])+1));key='setLaptopConnection';data=b
+  elif 'setAtDesk(' in q:
+   seen.append('setAtDesk');b=next(b for b in birbs if b['id']==v['birbId'])
+   assert v['version']==b['version']
+   x,y=(13,7) if v['atDesk'] else (4,6)
+   b.update(atDesk=v['atDesk'],x=x,y=y,version=str(int(b['version'])+1));key='setAtDesk';data=b
   elif 'createTicket(' in q:
    seen.append('createTicket');assert v['customerEmail'].endswith('.test')
    b=birbs[0];b['chatUsed']=1
-   t={'id':v['ticketId'],'channel':v['channel'],'status':'NEW','routingPhase':'OFFERED','subject':v['subject'],'birbId':'','offerId':str(uuid.uuid4()),'offeredBirbId':b['id'],'version':'2','messages':[{'id':v['firstMessageId'],'sender':'CUSTOMER','body':v['message']}]}
+   t={'id':v['ticketId'],'channel':v['channel'],'chatActive':v['channel']=='CHAT','status':'NEW','routingPhase':'OFFERED','subject':v['subject'],'birbId':'','offerId':str(uuid.uuid4()),'offeredBirbId':b['id'],'version':'2','messages':[{'id':v['firstMessageId'],'sender':'CUSTOMER','body':v['message']}]}
    tickets.append(t);key='createTicket';data=t
   elif 'acceptOffer(' in q:
    seen.append('acceptOffer');t=tickets[0];assert v['offerId']==t['offerId']
@@ -69,6 +78,16 @@ with sync_playwright() as p:
  expect(page.get_by_role('button',name='Online',exact=True)).to_be_visible(timeout=10000)
  page.get_by_role('button',name='Online',exact=True).click()
  expect(page.get_by_text('1 online',exact=True)).to_be_visible()
+ # Virtual presence changes are backend-returned, independently of availability.
+ page.get_by_role('button',name='Close laptop for Lulu').click()
+ expect(page.get_by_text('Laptop closed · disconnected',exact=True)).to_be_visible()
+ expect(page.get_by_role('button',name='Online',exact=True)).to_have_attribute('aria-pressed','true')
+ page.get_by_role('button',name='Walk away for Lulu').click()
+ expect(page.get_by_text('Away from desk · idle',exact=True)).to_be_visible()
+ page.get_by_role('button',name='Open laptop for Lulu').click()
+ expect(page.get_by_text('Laptop open',exact=True)).to_be_visible()
+ page.get_by_role('button',name='Return to desk for Lulu').click()
+ expect(page.get_by_text('At desk',exact=True)).to_be_visible()
  # Give the actual Phaser scene time to draw the original map and walk to the desk.
  page.wait_for_timeout(3000)
  expect(page.locator('canvas')).to_be_visible()
@@ -96,6 +115,6 @@ with sync_playwright() as p:
  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
  page.screenshot(path=str(out/'frontend-mobile-dark.png'),full_page=True)
  assert not errors,errors
- print('Passed: offline blocked state; desktop/mobile; original room canvas; recruit/state; create/accept/reply/close via GraphQL fixture; no page errors.',seen)
+ print('Passed: offline blocked state; desktop/mobile; original room canvas; recruit/state; virtual presence and create/accept/reply/close via GraphQL fixture; no page errors.',seen)
  browser.close()
 srv.shutdown()
