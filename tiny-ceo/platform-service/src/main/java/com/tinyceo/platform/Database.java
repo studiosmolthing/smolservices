@@ -13,12 +13,15 @@ import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /** A transaction per operation; UUIDs are stored as 16-byte MySQL keys. */
 final class Database {
     private final String url;
     private final String user;
     private final String password;
+    private final Semaphore transactions = new Semaphore(16, true);
 
     Database(String url, String user, String password) {
         this.url = url;
@@ -30,6 +33,7 @@ final class Database {
         Connection connection = DriverManager.getConnection(url, user, password);
         try (Statement statement = connection.createStatement()) {
             statement.execute("SET time_zone = '+00:00'");
+            statement.execute("SET SESSION innodb_lock_wait_timeout=5");
         } catch (SQLException e) {
             connection.close();
             throw e;
@@ -50,6 +54,13 @@ final class Database {
     @FunctionalInterface interface Row<T> { T read(ResultSet row) throws SQLException; }
 
     <T> T tx(Transaction<T> task) {
+        try {
+            if (!transactions.tryAcquire(1, TimeUnit.SECONDS))
+                throw Status.RESOURCE_EXHAUSTED.withDescription("Office busy; retry later").asRuntimeException();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw Status.CANCELLED.asRuntimeException();
+        }
         try (Connection connection = open()) {
             connection.setAutoCommit(false);
             connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
@@ -64,9 +75,11 @@ final class Database {
         } catch (SQLException e) {
             // Avoid logging SQL parameters or driver exception messages containing input.
             System.err.println("DB transaction failed; SQL state: " + e.getSQLState());
-            if ("40001".equals(e.getSQLState()))
+            if ("40001".equals(e.getSQLState()) || e.getErrorCode()==1205)
                 throw Status.ABORTED.withDescription("Concurrent operation; retry").asRuntimeException();
             throw Status.INTERNAL.withDescription("Database operation failed").asRuntimeException();
+        } finally {
+            transactions.release();
         }
     }
 

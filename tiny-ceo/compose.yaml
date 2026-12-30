@@ -20,13 +20,17 @@ services:
       dockerfile: infra/compose/java.Dockerfile
       args: { MODULE: platform-service }
     environment:
-      DB_URL: jdbc:mysql://mysql:3306/tinyceo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_URL: jdbc:mysql://mysql:3306/tinyceo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=10000
       DB_USER: tinyceo
       DB_PASSWORD: ${DB_PASSWORD}
       WORKER_TOKEN: ${WORKER_TOKEN:?Run ./run-local.sh first}
       HTTP_PORT: 8080
       GRPC_PORT: 9090
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PUBLIC_DEMO: ${PUBLIC_DEMO:-false}
+      MAX_ACTIVE_GUESTS: ${MAX_ACTIVE_GUESTS:-50}
+      MAX_RETAINED_GUESTS: ${MAX_RETAINED_GUESTS:-250}
+      MAX_GUEST_SESSIONS: ${MAX_GUEST_SESSIONS:-8}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
     depends_on:
       mysql: { condition: service_healthy }
