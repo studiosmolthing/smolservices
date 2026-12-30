@@ -1,6 +1,11 @@
 package com.tinyceo.gateway;
 
 import com.tinyceo.contracts.Birb;
+import com.tinyceo.contracts.BirbRemoval;
+import com.tinyceo.contracts.RemoveBirbRequest;
+import com.tinyceo.contracts.CustomerReplyRequest;
+import com.tinyceo.contracts.CloseRequest;
+import com.tinyceo.contracts.EndChatRequest;
 import com.tinyceo.contracts.CreateStateRequest;
 import com.tinyceo.contracts.UpdatePoliciesRequest;
 import com.tinyceo.contracts.StateDefinition;
@@ -107,6 +112,37 @@ final class GatewayContractTest {
     }
 
     @Test
+    void lifecycleCommandsKeepCustomerAndOfficeSessionsSeparate() throws Exception {
+        var removed=BirbRemoval.newBuilder().setId("birb-1").setVersion(2).build();
+        var remove=schema("tinyceo.v1.OfficeRpc/RemoveBirb",OFFICE,removed,
+            RemoveBirbRequest.newBuilder().setBirbId("birb-1").setExpectedVersion(1).build());
+        var deleteResult=remove.execute(request("""
+            mutation { removeBirb(birbId:"birb-1",version:"1") { id version } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(deleteResult.getErrors().isEmpty(),deleteResult.getErrors().toString());
+        assertEquals(Map.of("removeBirb",Map.of("id","birb-1","version","2")),deleteResult.getData());
+
+        var ticket=Ticket.newBuilder().setId("ticket-1").setVersion(2).setChannel("EMAIL").build();
+        var reply=schema("tinyceo.v1.TicketRpc/CustomerReply",CUSTOMER,ticket,
+            CustomerReplyRequest.newBuilder().setTicketId("ticket-1").setMessageId("message-2").setBody("Hi").build());
+        var replied=reply.execute(request("""
+            mutation { customerReply(ticketId:"ticket-1",messageId:"message-2",body:"Hi") { id version } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(replied.getErrors().isEmpty(),replied.getErrors().toString());
+        var end=schema("tinyceo.v1.TicketRpc/EndChat",CUSTOMER,ticket,EndChatRequest.newBuilder().setTicketId("ticket-1")
+            .setExpectedVersion(1).setExpectedPolicyVersion(7).build());
+        var ended=end.execute(request("""
+            mutation { endChat(ticketId:"ticket-1",version:"1",expectedPolicyVersion:"7") { channel } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(ended.getErrors().isEmpty(),ended.getErrors().toString());
+        var convert=schema("tinyceo.v1.TicketRpc/Convert",OFFICE,ticket,CloseRequest.newBuilder().setTicketId("ticket-1").setExpectedVersion(1).build());
+        var converted=convert.execute(request("""
+            mutation { convertTicket(ticketId:"ticket-1",version:"1") { channel } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(converted.getErrors().isEmpty(),converted.getErrors().toString());
+    }
+
+    @Test
     void rejectsMissingOrWrongScopeWithoutCallingPlatform() throws Exception {
         var schema = schema("must-not-call", "must-not-send", null);
         var noOffice = schema.execute(request("{ office { birbs { id } } }", null, CUSTOMER));
@@ -116,6 +152,10 @@ final class GatewayContractTest {
                 customerName:"Guest",customerEmail:"guest@example.test",subject:"Seeds",message:"Help"){id} }
             """, OFFICE, null));
         assertFalse(noCustomer.getErrors().isEmpty());
+        var missingPolicyVersion=schema.execute(request("""
+            mutation { endChat(ticketId:"ticket-1",version:"1") { id } }
+            """,OFFICE,CUSTOMER));
+        assertFalse(missingPolicyVersion.getErrors().isEmpty());
     }
 
     private static ExecutionInput request(String query, String office, String customer) {

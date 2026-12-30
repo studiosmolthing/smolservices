@@ -141,9 +141,16 @@ final class SettingsStore {
             lockWorkspace(c,workspace);
             UUID idleState=target(c,workspace,r.getIdleStateId()),disconnectState=target(c,workspace,r.getDisconnectStateId());
             PolicySettings before=policy(c,workspace);
+            boolean convert=r.hasConvertEnabled()?r.getConvertEnabled():before.getConvertEnabled();
+            String endMode=r.hasEndChatMode()?choice(r.getEndChatMode(),Set.of("CLOSE","CONVERT"),"end chat mode"):before.getEndChatMode();
+            if(!convert&&endMode.equals("CONVERT")) {
+                if(r.hasEndChatMode())throw Status.INVALID_ARGUMENT.withDescription("Enable conversion before selecting Convert on end chat").asRuntimeException();
+                endMode="CLOSE";
+            }
             boolean same=chat==before.getChatLimit() && email==before.getEmailLimit() && idle==before.getIdleSeconds()
                 && disconnect==before.getDisconnectSeconds() && idleState.toString().equals(before.getIdleStateId())
-                && disconnectState.toString().equals(before.getDisconnectStateId());
+                && disconnectState.toString().equals(before.getDisconnectStateId())
+                && convert==before.getConvertEnabled() && endMode.equals(before.getEndChatMode());
             if(same && r.getExpectedVersion()>=1 && (r.getExpectedVersion()==before.getVersion() || r.getExpectedVersion()==before.getVersion()-1)) return before;
             version(r.getExpectedVersion(),before.getVersion());
             Integer busy=one(c,"""
@@ -153,8 +160,8 @@ final class SettingsStore {
             require(busy==null,"Capacity cannot be below existing reservations");
             execute(c,"""
                 UPDATE policies SET chat_limit=?,email_limit=?,idle_seconds=?,disconnect_seconds=?,
-                    idle_state_id=?,disconnect_state_id=?,version=version+1 WHERE workspace_id=?
-                """,chat,email,idle,disconnect,idleState,disconnectState,workspace);
+                    idle_state_id=?,disconnect_state_id=?,convert_enabled=?,end_chat_mode=?,version=version+1 WHERE workspace_id=?
+                """,chat,email,idle,disconnect,idleState,disconnectState,convert,endMode,workspace);
             execute(c,"UPDATE channel_capacity SET max_slots=IF(channel='CHAT',?,?) WHERE workspace_id=?",chat,email,workspace);
             if(idle==0)execute(c,"UPDATE birb_sessions SET idle_due_at=NULL WHERE workspace_id=?",workspace);
             if(disconnect==0)execute(c,"UPDATE birb_sessions SET disconnect_due_at=NULL WHERE workspace_id=?",workspace);
@@ -230,7 +237,7 @@ final class SettingsStore {
         return exists(one(c,"""
             SELECT p.chat_limit,p.email_limit,COALESCE(p.idle_seconds,600) AS idle_seconds,
                 COALESCE(p.disconnect_seconds,30) AS disconnect_seconds,i.state_id AS idle_state_id,
-                d.state_id AS disconnect_state_id,p.version
+                d.state_id AS disconnect_state_id,p.version,p.convert_enabled,p.end_chat_mode
             FROM policies p LEFT JOIN states i ON i.workspace_id=p.workspace_id AND i.state_id=p.idle_state_id AND i.deleted_at IS NULL
             LEFT JOIN states d ON d.workspace_id=p.workspace_id AND d.state_id=p.disconnect_state_id AND d.deleted_at IS NULL
             WHERE p.workspace_id=?
@@ -238,7 +245,8 @@ final class SettingsStore {
                 .setIdleSeconds(r.getInt("idle_seconds")).setDisconnectSeconds(r.getInt("disconnect_seconds"))
                 .setIdleStateId(r.getBytes("idle_state_id")==null?offline:id(r,"idle_state_id"))
                 .setDisconnectStateId(r.getBytes("disconnect_state_id")==null?offline:id(r,"disconnect_state_id"))
-                .setVersion(r.getLong("version")).build(),workspace),"Settings unavailable");
+                .setVersion(r.getLong("version")).setConvertEnabled(r.getBoolean("convert_enabled"))
+                .setEndChatMode(r.getString("end_chat_mode")).build(),workspace),"Settings unavailable");
     }
 
     private static String action(String destination) {

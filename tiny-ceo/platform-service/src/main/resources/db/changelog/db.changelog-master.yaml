@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/003-offer-retry.sql
   - include:
       file: db/changelog/004-settings.sql
+  - include:
+      file: db/changelog/005-ticket-lifecycle.sql
