@@ -34,6 +34,11 @@ final class PlatformResolvers {
                     RecruitRequest.newBuilder().setBirbId(arg(e, "birbId"))
                         .setName(arg(e, "name")).setSpecies(arg(e, "species"))
                         .setColour(arg(e, "colour")).build()))))
+                .dataFetcher("editBirb", protect(false,e->birb(office(e).editBirb(EditBirbRequest.newBuilder()
+                    .setBirbId(arg(e,"birbId")).setName(arg(e,"name")).setSpecies(arg(e,"species"))
+                    .setColour(arg(e,"colour")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("removeBirb", protect(false,e->removal(office(e).removeBirb(RemoveBirbRequest.newBuilder()
+                    .setBirbId(arg(e,"birbId")).setExpectedVersion(version(e)).build()))))
                 .dataFetcher("changeBirbState", protect(false, e -> birb(office(e).changeState(
                     StateRequest.newBuilder().setBirbId(arg(e, "birbId"))
                         .setState(arg(e, "state")).setExpectedVersion(version(e)).build()))))
@@ -54,11 +59,7 @@ final class PlatformResolvers {
                         .setExpectedVersion(version(e)).build()))))
                 .dataFetcher("deleteState", protect(false, e -> settings(office(e).deleteState(
                     DeleteStateRequest.newBuilder().setStateId(arg(e,"stateId")).setExpectedVersion(version(e)).build()))))
-                .dataFetcher("updatePolicies", protect(false, e -> policy(office(e).updatePolicies(
-                    UpdatePoliciesRequest.newBuilder().setChatLimit(e.getArgument("chatLimit")).setEmailLimit(e.getArgument("emailLimit"))
-                        .setIdleSeconds(e.getArgument("idleSeconds")).setDisconnectSeconds(e.getArgument("disconnectSeconds"))
-                        .setIdleStateId(arg(e,"idleStateId")).setDisconnectStateId(arg(e,"disconnectStateId"))
-                        .setExpectedVersion(version(e)).build()))))
+                .dataFetcher("updatePolicies", protect(false, e -> policy(office(e).updatePolicies(policyRequest(e)))))
                 .dataFetcher("createTicket", protect(true, e -> ticket(tickets(e, true).createTicket(
                     TicketRequest.newBuilder().setTicketId(arg(e, "ticketId")).setFirstMessageId(arg(e, "firstMessageId"))
                         .setChannel(arg(e, "channel")).setCustomerName(arg(e, "customerName"))
@@ -67,6 +68,15 @@ final class PlatformResolvers {
                 .dataFetcher("reply", protect(false, e -> ticket(tickets(e, false).reply(
                     ReplyRequest.newBuilder().setTicketId(arg(e, "ticketId")).setMessageId(arg(e, "messageId"))
                         .setBirbId(arg(e, "birbId")).setBody(arg(e, "body")).build()))))
+                .dataFetcher("customerReply", protect(true,e->ticket(tickets(e,true).customerReply(CustomerReplyRequest.newBuilder()
+                    .setTicketId(arg(e,"ticketId")).setMessageId(arg(e,"messageId")).setBody(arg(e,"body")).build()))))
+                .dataFetcher("endChat", protect(true,e->ticket(tickets(e,true).endChat(EndChatRequest.newBuilder()
+                    .setTicketId(arg(e,"ticketId")).setExpectedVersion(version(e))
+                    .setExpectedPolicyVersion(version(e,"expectedPolicyVersion")).build()))))
+                .dataFetcher("convertTicket", protect(false,e->ticket(tickets(e,false).convert(CloseRequest.newBuilder()
+                    .setTicketId(arg(e,"ticketId")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("changeTicketStatus", protect(false,e->ticket(tickets(e,false).changeStatus(TicketStatusRequest.newBuilder()
+                    .setTicketId(arg(e,"ticketId")).setStatus(arg(e,"status")).setExpectedVersion(version(e)).build()))))
                 .dataFetcher("acceptOffer", protect(false, e -> ticket(tickets(e, false).acceptOffer(
                     OfferRequest.newBuilder().setTicketId(arg(e, "ticketId")).setOfferId(arg(e, "offerId"))
                         .setExpectedVersion(version(e)).build()))))
@@ -122,7 +132,10 @@ final class PlatformResolvers {
                 "Custom state limit reached","State colour must be #RRGGBB",
                 "State name must be 1–40 letters, numbers or separated words",
                 "Chat limit must be 0–20","Email limit must be 0–20","Idle timeout must be 0–86400",
-                "Disconnect timeout must be 0–86400").contains(message))return message;
+                "Disconnect timeout must be 0–86400","Enable conversion before selecting Convert on end chat",
+                "Chat-to-email conversion is disabled","Closed tickets cannot receive new messages",
+                "Closed tickets cannot be converted","Only Chat tickets can convert to Email",
+                "Only Chat tickets can end a chat","Only assigned tickets can change between Open and Pending").contains(message))return message;
         return publicMessage(status.getCode());
     }
 
@@ -149,7 +162,11 @@ final class PlatformResolvers {
     }
 
     private static long version(DataFetchingEnvironment e) {
-        long value = Long.parseLong(arg(e, "version"));
+        return version(e,"version");
+    }
+
+    private static long version(DataFetchingEnvironment e,String argument) {
+        long value = Long.parseLong(arg(e,argument));
         if (value < 1) throw new IllegalArgumentException("Invalid version.");
         return value;
     }
@@ -158,6 +175,21 @@ final class PlatformResolvers {
         return Map.of("birbs", snapshot.getBirbsList().stream().map(PlatformResolvers::birb).toList(),
                       "tickets", snapshot.getTicketsList().stream().map(PlatformResolvers::ticket).toList(),
                       "settings",settings(snapshot.getSettings()));
+    }
+
+    private static UpdatePoliciesRequest policyRequest(DataFetchingEnvironment e) {
+        var b=UpdatePoliciesRequest.newBuilder().setChatLimit(e.getArgument("chatLimit")).setEmailLimit(e.getArgument("emailLimit"))
+            .setIdleSeconds(e.getArgument("idleSeconds")).setDisconnectSeconds(e.getArgument("disconnectSeconds"))
+            .setIdleStateId(arg(e,"idleStateId")).setDisconnectStateId(arg(e,"disconnectStateId")).setExpectedVersion(version(e));
+        Boolean convert=e.getArgument("convertEnabled");
+        String mode=e.getArgument("endChatMode");
+        if(convert!=null)b.setConvertEnabled(convert);
+        if(mode!=null)b.setEndChatMode(mode);
+        return b.build();
+    }
+
+    private static Map<String,Object> removal(BirbRemoval r) {
+        return Map.of("id",r.getId(),"version",Long.toString(r.getVersion()));
     }
 
     private static Map<String,Object> settings(OfficeSettings settings) {
@@ -174,7 +206,8 @@ final class PlatformResolvers {
     private static Map<String,Object> policy(PolicySettings p) {
         return Map.of("chatLimit",p.getChatLimit(),"emailLimit",p.getEmailLimit(),"idleSeconds",p.getIdleSeconds(),
             "disconnectSeconds",p.getDisconnectSeconds(),"idleStateId",p.getIdleStateId(),
-            "disconnectStateId",p.getDisconnectStateId(),"version",Long.toString(p.getVersion()));
+            "disconnectStateId",p.getDisconnectStateId(),"version",Long.toString(p.getVersion()),
+            "convertEnabled",p.getConvertEnabled(),"endChatMode",p.getEndChatMode());
     }
 
     private static Map<String, Object> birb(Birb b) {
@@ -194,7 +227,8 @@ final class PlatformResolvers {
             Map.entry("routingPhase", t.getRoutingPhase()), Map.entry("subject", t.getSubject()),
             Map.entry("birbId", t.getBirbId()), Map.entry("offerId", t.getOfferId()),
             Map.entry("offeredBirbId", t.getOfferedBirbId()), Map.entry("version", Long.toString(t.getVersion())),
-            Map.entry("chatActive", t.getChatActive()), Map.entry("retryPaused", t.getRetryPaused()), Map.entry("messages",
-                t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody())).toList()));
+            Map.entry("chatActive", t.getChatActive()), Map.entry("retryPaused", t.getRetryPaused()),
+            Map.entry("assigneeName",t.getAssigneeName()),Map.entry("messages",
+                t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody(), "senderName",m.getSenderName())).toList()));
     }
 }

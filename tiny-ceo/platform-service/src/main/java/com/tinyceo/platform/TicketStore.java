@@ -18,19 +18,25 @@ final class TicketStore {
     private final Database db;
     // Private preview sends one bounded snapshot. A future cursor-based inbox will page history.
     static final long MAX_WORKSPACE_MESSAGE_BYTES = 750_000;
+    static final int MAX_WORKSPACE_MESSAGES = 4_000;
     private static final Pattern DEMO_EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.test$", Pattern.CASE_INSENSITIVE);
     private static final String TICKETS = """
         SELECT t.ticket_id,t.channel,t.status,t.routing_phase,t.subject,t.birb_id,t.active_offer_id,t.version,t.chat_active,
                CASE WHEN t.routing_phase='OFFERED' THEN o.birb_id ELSE NULL END AS offered_birb_id,
+               COALESCE(assignee.name,'') AS assignee_name,
                (t.routing_phase='QUEUED' AND t.offer_attempts>=%d
                  AND t.offer_eligibility_version=rc.eligibility_version) AS retry_paused
         FROM tickets t LEFT JOIN offers o ON o.workspace_id=t.workspace_id AND o.offer_id=t.active_offer_id
+        LEFT JOIN birbs assignee ON assignee.workspace_id=t.workspace_id AND assignee.birb_id=t.birb_id
         JOIN routing_cursor rc ON rc.workspace_id=t.workspace_id AND rc.channel=t.channel
         WHERE t.workspace_id=?
         """.formatted(OfferRetry.MAX_ATTEMPTS);
     private static final String MESSAGES = """
-        SELECT message_id,ticket_id,sender_type,body
-        FROM messages WHERE workspace_id=?
+        SELECT m.message_id,m.ticket_id,m.sender_type,m.body,
+               COALESCE(sender.name,t.customer_name,'') AS sender_name
+        FROM messages m JOIN tickets t ON t.workspace_id=m.workspace_id AND t.ticket_id=m.ticket_id
+        LEFT JOIN birbs sender ON sender.workspace_id=m.workspace_id AND sender.birb_id=m.sender_birb_id
+        WHERE m.workspace_id=?
         """;
 
     TicketStore(Database db) { this.db = db; }
@@ -52,6 +58,7 @@ final class TicketStore {
                 row->row.getBytes(1),workspace,ticket);
             String[] fields = {channel,name,email,subject,message,messageId.toString()};
             if (previous != null) {
+                requireCustomer(c,actor,ticket);
                 requireHash(previous,fields);
                 return ticket(c,workspace,ticket);
             }
@@ -107,65 +114,229 @@ final class TicketStore {
     }
 
     Ticket reply(String session, ReplyRequest r) {
-        UUID ticketId = parseId(r.getTicketId()), messageId = parseId(r.getMessageId()), birb = parseId(r.getBirbId());
-        String body = text(r.getBody(),"Message",2000);
-        return db.tx(c -> {
-            UUID workspace = require(c,session,OFFICE).workspace();
+        UUID ticketId=parseId(r.getTicketId()),messageId=parseId(r.getMessageId()),birb=parseId(r.getBirbId());
+        String body=text(r.getBody(),"Message",2000);
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
             lockWorkspace(c,workspace);
-            Ticket t = ticket(c,workspace,ticketId);
-            MessageIdentity previous = one(c,"""
-                SELECT ticket_id,sender_birb_id,body,sender_type FROM messages WHERE workspace_id=? AND message_id=?
-                """,row->new MessageIdentity(uuid(row,"ticket_id"),uuid(row,"sender_birb_id"),row.getString("body"),row.getString("sender_type")),workspace,messageId);
-            if (previous != null) {
-                if (!previous.equals(new MessageIdentity(ticketId,birb,body,"BIRB")))
-                    throw Status.ALREADY_EXISTS.withDescription("Message ID already has different content").asRuntimeException();
-                return t;
-            }
-            require(t.getRoutingPhase().equals("ASSIGNED") && t.getBirbId().equals(birb.toString()) && !t.getStatus().equals("CLOSED"),
-                "Ticket is not assigned to this birb");
-            requireMessageBudget(c,workspace,body);
-            int count = one(c,"SELECT COUNT(*) FROM messages WHERE workspace_id=? AND ticket_id=?",row->row.getInt(1),workspace,ticketId);
-            if (count >= 100) throw Status.RESOURCE_EXHAUSTED.withDescription("Demo message limit reached").asRuntimeException();
-            execute(c,"""
-                INSERT INTO messages(workspace_id,message_id,ticket_id,sender_type,sender_birb_id,body)
-                VALUES (?,?,?,'BIRB',?,?)
-                """,workspace,messageId,ticketId,birb,body);
-            execute(c,"""
-                UPDATE tickets t JOIN policies p ON p.workspace_id=t.workspace_id
-                SET t.version=t.version+1,t.last_activity_at=UTC_TIMESTAMP(3),t.chat_active=(t.channel='CHAT'),
-                    t.chat_inactive_at=IF(t.channel='CHAT',TIMESTAMPADD(SECOND,COALESCE(p.chat_inactive_seconds,3600),UTC_TIMESTAMP(3)),NULL)
-                WHERE t.workspace_id=? AND t.ticket_id=?
-                """,workspace,ticketId);
-            event(c,workspace,ticketId,"ticket",t.getVersion()+1,"MESSAGE_CREATED");
+            return appendMessage(c,workspace,ticketId,messageId,null,birb,body);
+        });
+    }
+
+    Ticket customerReply(String session,CustomerReplyRequest r) {
+        UUID ticketId=parseId(r.getTicketId()),messageId=parseId(r.getMessageId());
+        String body=text(r.getBody(),"Message",2000);
+        return db.tx(c->{
+            Actor actor=require(c,session,CUSTOMER);
+            lockWorkspace(c,actor.workspace());
+            requireCustomer(c,actor,ticketId);
+            return appendMessage(c,actor.workspace(),ticketId,messageId,actor.account(),null,body);
+        });
+    }
+
+    /** Both senders share stable message identity, limits and the activity transaction. */
+    private Ticket appendMessage(Connection c,UUID workspace,UUID ticketId,UUID messageId,UUID customer,UUID birb,String body) throws SQLException {
+        Ticket t=ticket(c,workspace,ticketId);
+        String sender=customer==null?"BIRB":"CUSTOMER";
+        MessageIdentity previous=one(c,"""
+            SELECT ticket_id,sender_account_id,sender_birb_id,body,sender_type FROM messages WHERE workspace_id=? AND message_id=?
+            """,row->new MessageIdentity(uuid(row,"ticket_id"),uuid(row,"sender_account_id"),uuid(row,"sender_birb_id"),
+                row.getString("body"),row.getString("sender_type")),workspace,messageId);
+        if(previous!=null) {
+            if(!previous.equals(new MessageIdentity(ticketId,customer,birb,body,sender)))
+                throw Status.ALREADY_EXISTS.withDescription("Message ID already has different content").asRuntimeException();
+            return t;
+        }
+        require(!t.getStatus().equals("CLOSED"),"Closed tickets cannot receive new messages");
+        if(birb!=null)require(t.getRoutingPhase().equals("ASSIGNED")&&t.getBirbId().equals(birb.toString()),
+            "Ticket is not assigned to this birb");
+        requireMessageBudget(c,workspace,body);
+        int count=one(c,"SELECT COUNT(*) FROM messages WHERE workspace_id=? AND ticket_id=?",row->row.getInt(1),workspace,ticketId);
+        if(count>=100)throw Status.RESOURCE_EXHAUSTED.withDescription("Demo message limit reached").asRuntimeException();
+
+        boolean chat=t.getChannel().equals("CHAT");
+        boolean reactivate=chat&&!chatIsLive(c,workspace,ticketId);
+        boolean reopen=customer!=null&&t.getStatus().equals("PENDING");
+        boolean requeue=customer!=null&&t.getBirbId().isEmpty()&&t.getOfferId().isEmpty()&&
+            (reactivate||reopen||t.getRoutingPhase().equals("NONE"));
+        execute(c,"""
+            INSERT INTO messages(workspace_id,message_id,ticket_id,sender_type,sender_account_id,sender_birb_id,body)
+            VALUES (?,?,?,?,?,?,?)
+            """,workspace,messageId,ticketId,sender,customer,birb,body);
+        execute(c,"""
+            UPDATE tickets t JOIN policies p ON p.workspace_id=t.workspace_id
+            SET t.version=t.version+1,t.last_activity_at=UTC_TIMESTAMP(3),t.chat_active=(t.channel='CHAT'),
+                t.chat_inactive_at=IF(t.channel='CHAT',TIMESTAMPADD(SECOND,COALESCE(p.chat_inactive_seconds,3600),UTC_TIMESTAMP(3)),NULL),
+                t.status=IF(?,'OPEN',t.status),t.routing_phase=IF(?,'QUEUED',t.routing_phase),
+                t.offer_attempts=IF(?,0,t.offer_attempts),t.offer_retry_at=IF(?,NULL,t.offer_retry_at)
+            WHERE t.workspace_id=? AND t.ticket_id=?
+            """,reopen,requeue,requeue,requeue,workspace,ticketId);
+        if(requeue)wakeRouting(c,workspace,t.getChannel());
+        event(c,workspace,ticketId,"ticket",t.getVersion()+1,"MESSAGE_CREATED");
+        return ticket(c,workspace,ticketId);
+    }
+
+    Ticket changeStatus(String session,TicketStatusRequest r) {
+        UUID ticketId=parseId(r.getTicketId());
+        String desired=choice(r.getStatus(),Set.of("OPEN","PENDING"),"ticket status");
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
+            lockWorkspace(c,workspace);
+            Ticket t=ticket(c,workspace,ticketId);
+            require(t.getRoutingPhase().equals("ASSIGNED")&&Set.of("OPEN","PENDING").contains(t.getStatus()),
+                "Only assigned tickets can change between Open and Pending");
+            if(t.getStatus().equals(desired)&&r.getExpectedVersion()>=1&&
+                (r.getExpectedVersion()==t.getVersion()||r.getExpectedVersion()==t.getVersion()-1))return t;
+            version(r.getExpectedVersion(),t.getVersion());
+            execute(c,"UPDATE tickets SET status=?,version=version+1 WHERE workspace_id=? AND ticket_id=?",desired,workspace,ticketId);
+            event(c,workspace,ticketId,"ticket",t.getVersion()+1,"TICKET_STATUS_CHANGED");
             return ticket(c,workspace,ticketId);
         });
     }
 
     Ticket close(String session, CloseRequest r) {
-        UUID ticketId = parseId(r.getTicketId());
-        return db.tx(c -> {
-            UUID workspace = require(c,session,OFFICE).workspace();
+        UUID ticketId=parseId(r.getTicketId());
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
             lockWorkspace(c,workspace);
-            Ticket t = ticket(c,workspace,ticketId);
-            if (t.getStatus().equals("CLOSED")) return t;
-            version(r.getExpectedVersion(),t.getVersion());
-            if (!t.getOfferId().isEmpty()) {
-                Offer offer = exists(offer(c,workspace,parseId(t.getOfferId())),"Offer not found");
-                releaseCapacity(c,workspace,offer,"RELEASED",true);
-            }
-            execute(c,"""
-                UPDATE tickets SET status='CLOSED',routing_phase='NONE',active_offer_id=NULL,
-                    chat_active=FALSE,chat_inactive_at=NULL,offer_retry_at=NULL,version=version+1
-                WHERE workspace_id=? AND ticket_id=?
-                """,workspace,ticketId);
-            event(c,workspace,ticketId,"ticket",t.getVersion()+1,"TICKET_CLOSED");
-            return ticket(c,workspace,ticketId);
+            return closeLocked(c,workspace,ticket(c,workspace,ticketId),r.getExpectedVersion());
         });
     }
 
+    Ticket endChat(String session,EndChatRequest r) {
+        UUID ticketId=parseId(r.getTicketId());
+        return db.tx(c->{
+            Actor actor=require(c,session,CUSTOMER);
+            UUID workspace=actor.workspace();
+            lockWorkspace(c,workspace);
+            requireCustomer(c,actor,ticketId);
+            Ticket t=ticket(c,workspace,ticketId);
+            if(t.getChannel().equals("EMAIL")&&wasConverted(c,workspace,ticketId))return t;
+            require(t.getChannel().equals("CHAT"),"Only Chat tickets can end a chat");
+            if(t.getStatus().equals("CLOSED"))return t;
+            ConversionPolicy policy=conversionPolicy(c,workspace);
+            // The customer confirmed a particular end-chat policy. A settings edit must never
+            // silently turn a confirmed conversion into a destructive close.
+            version(r.getExpectedPolicyVersion(),policy.version());
+            return policy.enabled()&&policy.endMode().equals("CONVERT")
+                ?convertLocked(c,workspace,t,r.getExpectedVersion(),policy)
+                :closeLocked(c,workspace,t,r.getExpectedVersion());
+        });
+    }
+
+    Ticket convert(String session,CloseRequest r) {
+        UUID ticketId=parseId(r.getTicketId());
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
+            lockWorkspace(c,workspace);
+            return convertLocked(c,workspace,ticket(c,workspace,ticketId),r.getExpectedVersion(),conversionPolicy(c,workspace));
+        });
+    }
+
+    private Ticket closeLocked(Connection c,UUID workspace,Ticket t,long expectedVersion) throws SQLException {
+        if(t.getStatus().equals("CLOSED"))return t;
+        version(expectedVersion,t.getVersion());
+        UUID ticketId=parseId(t.getId());
+        releaseAllocation(c,workspace,t,true);
+        execute(c,"""
+            UPDATE tickets SET status='CLOSED',routing_phase='NONE',active_offer_id=NULL,
+                chat_active=FALSE,chat_inactive_at=NULL,offer_retry_at=NULL,version=version+1
+            WHERE workspace_id=? AND ticket_id=?
+            """,workspace,ticketId);
+        event(c,workspace,ticketId,"ticket",t.getVersion()+1,"TICKET_CLOSED");
+        return ticket(c,workspace,ticketId);
+    }
+
+    private Ticket convertLocked(Connection c,UUID workspace,Ticket t,long expectedVersion,ConversionPolicy policy) throws SQLException {
+        UUID ticketId=parseId(t.getId());
+        if(t.getChannel().equals("EMAIL")&&wasConverted(c,workspace,ticketId))return t;
+        require(t.getChannel().equals("CHAT"),"Only Chat tickets can convert to Email");
+        require(!t.getStatus().equals("CLOSED"),"Closed tickets cannot be converted");
+        require(policy.enabled(),"Chat-to-email conversion is disabled");
+        version(expectedVersion,t.getVersion());
+        releaseAllocation(c,workspace,t,true);
+        execute(c,"""
+            UPDATE tickets SET channel='EMAIL',converted_at=UTC_TIMESTAMP(3),status=IF(status='NEW','NEW','OPEN'),
+                birb_id=NULL,active_offer_id=NULL,routing_phase='QUEUED',chat_active=FALSE,chat_inactive_at=NULL,
+                offer_attempts=0,offer_retry_at=NULL,version=version+1
+            WHERE workspace_id=? AND ticket_id=?
+            """,workspace,ticketId);
+        wakeRouting(c,workspace,"EMAIL");
+        event(c,workspace,ticketId,"ticket",t.getVersion()+1,"TICKET_CHANNEL_CHANGED");
+        return ticket(c,workspace,ticketId);
+    }
+
+    /** Removing a birb releases its reservations once; the same tickets can be picked up by others. */
+    void removeBirbAllocations(Connection c,UUID workspace,UUID birb) throws SQLException {
+        List<UUID> allocated=list(c,"""
+            SELECT t.ticket_id FROM tickets t LEFT JOIN offers o ON o.workspace_id=t.workspace_id AND o.offer_id=t.active_offer_id
+            WHERE t.workspace_id=? AND t.status<>'CLOSED' AND (t.birb_id=? OR (o.birb_id=? AND o.released_at IS NULL))
+            ORDER BY t.ticket_id
+            """,r->uuid(r,"ticket_id"),workspace,birb,birb);
+        for(UUID ticketId:allocated) {
+            Ticket t=ticket(c,workspace,ticketId);
+            require((t.getRoutingPhase().equals("ASSIGNED")&&t.getBirbId().equals(birb.toString()))
+                ||(t.getRoutingPhase().equals("OFFERED")&&t.getOfferedBirbId().equals(birb.toString())),"Capacity invariant violated");
+            boolean chat=t.getChannel().equals("CHAT"),active=chat&&chatIsLive(c,workspace,ticketId);
+            boolean requeue=!chat||active;
+            releaseAllocation(c,workspace,t,false); // deleted capacity cannot reset other exhausted tickets
+            execute(c,"""
+                UPDATE tickets SET birb_id=NULL,active_offer_id=NULL,status=IF(status='NEW','NEW','OPEN'),
+                    routing_phase=IF(?,'QUEUED','NONE'),chat_active=?,chat_inactive_at=IF(?,chat_inactive_at,NULL),
+                    offer_attempts=0,offer_retry_at=NULL,version=version+1
+                WHERE workspace_id=? AND ticket_id=?
+                """,requeue,active,active,workspace,ticketId);
+            event(c,workspace,ticketId,"ticket",t.getVersion()+1,"TICKET_BIRB_REMOVED");
+        }
+    }
+
+    private static void requireCustomer(Connection c,Actor actor,UUID ticketId) throws SQLException {
+        Integer owned=one(c,"SELECT 1 FROM tickets WHERE workspace_id=? AND ticket_id=? AND customer_account_id=?",
+            row->row.getInt(1),actor.workspace(),ticketId,actor.account());
+        exists(owned,"Ticket not found");
+    }
+
+    private static boolean chatIsLive(Connection c,UUID workspace,UUID id) throws SQLException {
+        return Boolean.TRUE.equals(one(c,"SELECT chat_active AND chat_inactive_at>UTC_TIMESTAMP(3) FROM tickets WHERE workspace_id=? AND ticket_id=?",
+            row->row.getBoolean(1),workspace,id));
+    }
+
+    private static boolean wasConverted(Connection c,UUID workspace,UUID id) throws SQLException {
+        return Boolean.TRUE.equals(one(c,"SELECT converted_at IS NOT NULL FROM tickets WHERE workspace_id=? AND ticket_id=?",
+            row->row.getBoolean(1),workspace,id));
+    }
+
+    private static ConversionPolicy conversionPolicy(Connection c,UUID workspace) throws SQLException {
+        return exists(one(c,"SELECT convert_enabled,end_chat_mode,version FROM policies WHERE workspace_id=?",
+            row->new ConversionPolicy(row.getBoolean(1),row.getString(2),row.getLong(3)),workspace),"Settings unavailable");
+    }
+
+    private static void releaseAllocation(Connection c,UUID workspace,Ticket t,boolean explicit) throws SQLException {
+        boolean assigned=t.getRoutingPhase().equals("ASSIGNED"),offered=t.getRoutingPhase().equals("OFFERED");
+        require((assigned||offered)==!t.getOfferId().isEmpty(),"Capacity invariant violated");
+        if(assigned||offered) {
+            Offer offer=exists(offer(c,workspace,parseId(t.getOfferId())),"Offer not found");
+            require(!offer.released()&&offer.ticket().toString().equals(t.getId())&&offer.channel().equals(t.getChannel())
+                &&offer.status().equals(assigned?"ACCEPTED":"OFFERED")
+                &&offer.birb().toString().equals(assigned?t.getBirbId():t.getOfferedBirbId()),"Capacity invariant violated");
+            releaseCapacity(c,workspace,offer,"RELEASED",explicit);
+        }
+    }
+
+    private record ConversionPolicy(boolean enabled,String endMode,long version) {}
+
     private static void requireMessageBudget(Connection c, UUID workspace, String text) throws SQLException {
-        long used=one(c,"SELECT COALESCE(SUM(OCTET_LENGTH(body)),0) FROM messages WHERE workspace_id=?",
-            row->row.getLong(1),workspace);
+        MessageUsage used=one(c,"SELECT COALESCE(SUM(OCTET_LENGTH(body)),0) AS bytes,COUNT(*) AS items FROM messages WHERE workspace_id=?",
+            row->new MessageUsage(row.getLong("bytes"),row.getInt("items")),workspace);
+        validateMessageBudget(used.bytes(),used.items(),text);
+    }
+
+    private record MessageUsage(long bytes,int items) {}
+
+    static void validateMessageBudget(long used,int items,String text) {
+        // Sender names are carried in the snapshot, so also cap metadata cardinality.
+        if(items>=MAX_WORKSPACE_MESSAGES)
+            throw Status.RESOURCE_EXHAUSTED.withDescription("Demo workspace message limit reached").asRuntimeException();
         validateMessageBudget(used,text);
     }
 
@@ -178,7 +349,7 @@ final class TicketStore {
         List<Ticket.Builder> tickets = list(c,TICKETS+" ORDER BY t.created_at,t.ticket_id",TicketStore::map,workspace);
         Map<String,Ticket.Builder> byId = new HashMap<>();
         tickets.forEach(t->byId.put(t.getId(),t));
-        list(c,MESSAGES+" ORDER BY created_at,message_id", row -> {
+        list(c,MESSAGES+" ORDER BY m.created_at,m.message_id", row -> {
             Ticket.Builder t = byId.get(id(row,"ticket_id"));
             if (t != null) t.addMessages(message(row));
             return 1;
@@ -188,7 +359,7 @@ final class TicketStore {
 
     Ticket ticket(Connection c, UUID workspace, UUID ticket) throws SQLException {
         Ticket.Builder builder = exists(one(c,TICKETS+" AND t.ticket_id=?",TicketStore::map,workspace,ticket),"Ticket not found");
-        return builder.addAllMessages(list(c,MESSAGES+" AND ticket_id=? ORDER BY created_at,message_id",
+        return builder.addAllMessages(list(c,MESSAGES+" AND m.ticket_id=? ORDER BY m.created_at,m.message_id",
             TicketStore::message,workspace,ticket)).build();
     }
 
@@ -288,7 +459,7 @@ final class TicketStore {
             r.getString("status"),r.getBoolean("expired"),r.getBoolean("released"));
     }
 
-    private record MessageIdentity(UUID ticket,UUID birb,String body,String sender) {}
+    private record MessageIdentity(UUID ticket,UUID customer,UUID birb,String body,String sender) {}
     private record Offer(UUID id,UUID ticket,UUID birb,String channel,String status,boolean expired,boolean released) {}
 
     private static Ticket.Builder map(ResultSet r) throws SQLException {
@@ -296,11 +467,12 @@ final class TicketStore {
             .setStatus(r.getString("status")).setRoutingPhase(r.getString("routing_phase"))
             .setChatActive(r.getBoolean("chat_active")).setRetryPaused(r.getBoolean("retry_paused"))
             .setSubject(Objects.toString(r.getString("subject"),"")).setBirbId(id(r,"birb_id"))
-            .setOfferId(id(r,"active_offer_id")).setOfferedBirbId(id(r,"offered_birb_id")).setVersion(r.getLong("version"));
+            .setOfferId(id(r,"active_offer_id")).setOfferedBirbId(id(r,"offered_birb_id"))
+            .setAssigneeName(r.getString("assignee_name")).setVersion(r.getLong("version"));
     }
 
     private static ChatMessage message(ResultSet row) throws SQLException {
         return ChatMessage.newBuilder().setId(id(row,"message_id")).setSender(row.getString("sender_type"))
-            .setBody(row.getString("body")).build();
+            .setBody(row.getString("body")).setSenderName(row.getString("sender_name")).build();
     }
 }

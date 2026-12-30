@@ -45,6 +45,12 @@ final class GrpcServices implements ServerInterceptor {
             @Override public void recruitBirb(RecruitRequest r,StreamObserver<Birb> response) {
                 respond(response,()->office.recruit(SESSION.get(),r));
             }
+            @Override public void editBirb(EditBirbRequest r,StreamObserver<Birb> response) {
+                respond(response,()->office.edit(SESSION.get(),r));
+            }
+            @Override public void removeBirb(RemoveBirbRequest r,StreamObserver<BirbRemoval> response) {
+                respond(response,()->office.remove(SESSION.get(),r));
+            }
             @Override public void changeState(StateRequest r,StreamObserver<Birb> response) {
                 respond(response,()->office.changeState(SESSION.get(),r));
             }
@@ -82,6 +88,18 @@ final class GrpcServices implements ServerInterceptor {
             }
             @Override public void close(CloseRequest r,StreamObserver<Ticket> response) {
                 respond(response,()->tickets.close(SESSION.get(),r));
+            }
+            @Override public void customerReply(CustomerReplyRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.customerReply(SESSION.get(),r));
+            }
+            @Override public void endChat(EndChatRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.endChat(SESSION.get(),r));
+            }
+            @Override public void convert(CloseRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.convert(SESSION.get(),r));
+            }
+            @Override public void changeStatus(TicketStatusRequest r,StreamObserver<Ticket> response) {
+                respond(response,()->tickets.changeStatus(SESSION.get(),r));
             }
         };
     }

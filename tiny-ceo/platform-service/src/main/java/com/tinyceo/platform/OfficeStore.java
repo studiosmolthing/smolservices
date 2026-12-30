@@ -55,8 +55,7 @@ final class OfficeStore {
         UUID id = parseId(r.getBirbId());
         String name = text(r.getName(),"Name",80);
         String breed = r.getSpecies(), colour = r.getColour();
-        if (!BREEDS.getOrDefault(breed,Set.of()).contains(colour))
-            throw Status.INVALID_ARGUMENT.withDescription("Unknown birb species or colour").asRuntimeException();
+        validateBreed(breed,colour);
 
         return db.tx(c -> {
             Actor actor = require(c,session,OFFICE);
@@ -69,6 +68,8 @@ final class OfficeStore {
                 return birb(c,workspace,id);
             }
 
+            int lifetime=one(c,"SELECT COUNT(*) FROM birbs WHERE workspace_id=?",row->row.getInt(1),workspace);
+            if(lifetime>=200)throw Status.RESOURCE_EXHAUSTED.withDescription("Demo birb recruitment limit reached").asRuntimeException();
             UUID spot = freeSpot(c,workspace);
             if (spot == null) {
                 Integer roomCount = one(c,"SELECT COUNT(*) FROM rooms WHERE workspace_id=? AND deleted_at IS NULL",
@@ -96,6 +97,59 @@ final class OfficeStore {
             return birb(c,workspace,id);
         });
     }
+
+    Birb edit(String session,EditBirbRequest r) {
+        UUID id=parseId(r.getBirbId());
+        String name=text(r.getName(),"Name",80),breed=r.getSpecies(),colour=r.getColour();
+        validateBreed(breed,colour);
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
+            lockWorkspace(c,workspace);
+            Birb before=birb(c,workspace,id);
+            boolean same=name.equals(before.getName())&&breed.equals(before.getSpecies())&&colour.equals(before.getColour());
+            if(same&&r.getExpectedVersion()>=1&&(r.getExpectedVersion()==before.getVersion()||r.getExpectedVersion()==before.getVersion()-1))
+                return before;
+            version(r.getExpectedVersion(),before.getVersion());
+            execute(c,"UPDATE birbs SET name=?,breed=?,colour=?,version=version+1 WHERE workspace_id=? AND birb_id=?",
+                name,breed,colour,workspace,id);
+            event(c,workspace,id,"birb",before.getVersion()+1,"BIRB_UPDATED");
+            return birb(c,workspace,id);
+        });
+    }
+
+    BirbRemoval remove(String session,RemoveBirbRequest r) {
+        UUID id=parseId(r.getBirbId());
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
+            lockWorkspace(c,workspace);
+            Tombstone before=exists(one(c,"SELECT version,deleted_at IS NOT NULL AS deleted FROM birbs WHERE workspace_id=? AND birb_id=?",
+                row->new Tombstone(row.getLong("version"),row.getBoolean("deleted")),workspace,id),"Birb not found");
+            if(before.deleted())return BirbRemoval.newBuilder().setId(id.toString()).setVersion(before.version()).build();
+            version(r.getExpectedVersion(),before.version());
+            tickets.removeBirbAllocations(c,workspace,id);
+            Long remaining=one(c,"SELECT COALESCE(SUM(used),0) FROM channel_capacity WHERE workspace_id=? AND birb_id=?",
+                row->row.getLong(1),workspace,id);
+            require(remaining==0,"Capacity invariant violated");
+            execute(c,"UPDATE work_spots SET birb_id=NULL WHERE workspace_id=? AND birb_id=?",workspace,id);
+            execute(c,"""
+                UPDATE birb_sessions SET connected=FALSE,at_desk=FALSE,idle_due_at=NULL,disconnect_due_at=NULL,
+                    version=version+1,generation=generation+1 WHERE workspace_id=? AND birb_id=?
+                """,workspace,id);
+            execute(c,"""
+                UPDATE birbs SET deleted_at=UTC_TIMESTAMP(3),destination_id=NULL,state_id=?,version=version+1
+                WHERE workspace_id=? AND birb_id=?
+                """,stateId(c,workspace,"OFFLINE"),workspace,id);
+            event(c,workspace,id,"birb",before.version()+1,"BIRB_REMOVED");
+            return BirbRemoval.newBuilder().setId(id.toString()).setVersion(before.version()+1).build();
+        });
+    }
+
+    private static void validateBreed(String breed,String colour) {
+        if(!BREEDS.getOrDefault(breed,Set.of()).contains(colour))
+            throw Status.INVALID_ARGUMENT.withDescription("Unknown birb species or colour").asRuntimeException();
+    }
+
+    private record Tombstone(long version,boolean deleted) {}
 
     Birb changeState(String session, StateRequest r) {
         UUID id = parseId(r.getBirbId());
