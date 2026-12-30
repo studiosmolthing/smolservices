@@ -67,12 +67,12 @@ public final class PlatformMain {
             platform.ceoConfig=ceo;
             vertx.createHttpServer().requestHandler(platform.router())
                 .listen(httpPort).toCompletionStage().toCompletableFuture().join();
-            cleanup.start(vertx,executor);
             Runtime.getRuntime().addShutdownHook(new Thread(()->{
                 server.shutdown();
                 vertx.close();
                 executor.shutdown();
             }));
+            cleanup.start(vertx,executor);
             System.out.println("platform-service ready");
         } catch (RuntimeException e) {
             server.shutdownNow();
@@ -95,6 +95,23 @@ public final class PlatformMain {
                 String current=cookie(ctx.request(),OFFICE_COOKIE);
                 async(ctx,()->access.guest(current),session->sessionResponse(ctx,OFFICE_COOKIE,session));
             });
+        router.post("/api/v1/guest-sessions/reset").handler(this::unsafeRequest);
+        router.post("/api/v1/guest-sessions/reset").handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
+            String token=cookie(ctx.request(),OFFICE_COOKIE);
+            if(token==null){json(ctx,401,new JsonObject().put("error","Request rejected"));return;}
+            try {
+                JsonObject body=ctx.body().asJsonObject();
+                if(body==null || body.size()!=1 || !Boolean.TRUE.equals(body.getValue("confirm")))
+                    throw new IllegalArgumentException("Confirmation required");
+            } catch(RuntimeException malformed) {
+                json(ctx,400,new JsonObject().put("error","Reset confirmation required"));return;
+            }
+            async(ctx,()->access.resetGuest(token),session->{
+                ctx.response().headers().add("Set-Cookie",roleCookie(OFFICE_COOKIE,session.token(),SESSION_SECONDS));
+                ctx.response().headers().add("Set-Cookie",roleCookie(CUSTOMER_COOKIE,"",0));
+                json(ctx,200,new JsonObject().put("ok",true).put("workspaceId",session.actor().workspace().toString()));
+            });
+        });
         router.post("/api/v1/customer-sessions").handler(this::unsafeRequest);
         router.post("/api/v1/customer-sessions").handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
                 String office=cookie(ctx.request(),OFFICE_COOKIE),customer=cookie(ctx.request(),CUSTOMER_COOKIE);
@@ -147,9 +164,12 @@ public final class PlatformMain {
     }
 
     private void sessionResponse(RoutingContext ctx,String cookie,Session session) {
-        ctx.response().putHeader("Set-Cookie",cookie+"="+session.token()+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="
-            +SESSION_SECONDS+(secureCookie?"; Secure":""));
+        ctx.response().putHeader("Set-Cookie",roleCookie(cookie,session.token(),SESSION_SECONDS));
         json(ctx,200,new JsonObject().put("ok",true).put("workspaceId",session.actor().workspace().toString()));
+    }
+
+    private String roleCookie(String name,String value,int maxAge) {
+        return name+"="+value+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+maxAge+(secureCookie?"; Secure":"");
     }
 
     static String cookie(HttpServerRequest req,String name) {
