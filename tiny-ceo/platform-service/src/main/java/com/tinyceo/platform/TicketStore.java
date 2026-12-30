@@ -20,7 +20,7 @@ final class TicketStore {
     static final long MAX_WORKSPACE_MESSAGE_BYTES = 750_000;
     private static final Pattern DEMO_EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.test$", Pattern.CASE_INSENSITIVE);
     private static final String TICKETS = """
-        SELECT t.ticket_id,t.channel,t.status,t.routing_phase,t.subject,t.birb_id,t.active_offer_id,t.version,
+        SELECT t.ticket_id,t.channel,t.status,t.routing_phase,t.subject,t.birb_id,t.active_offer_id,t.version,t.chat_active,
                CASE WHEN t.routing_phase='OFFERED' THEN o.birb_id ELSE NULL END AS offered_birb_id
         FROM tickets t LEFT JOIN offers o ON o.workspace_id=t.workspace_id AND o.offer_id=t.active_offer_id
         WHERE t.workspace_id=?
@@ -59,11 +59,13 @@ final class TicketStore {
             requireMessageBudget(c,workspace,message);
             int count = one(c,"SELECT COUNT(*) FROM tickets WHERE workspace_id=?",row->row.getInt(1),workspace);
             if (count >= 200) throw Status.RESOURCE_EXHAUSTED.withDescription("Demo ticket limit reached").asRuntimeException();
+            int inactiveSeconds=one(c,"SELECT COALESCE(chat_inactive_seconds,3600) FROM policies WHERE workspace_id=?",
+                row->row.getInt(1),workspace);
             execute(c,"""
                 INSERT INTO tickets(workspace_id,ticket_id,customer_account_id,customer_name,customer_email,channel,status,
                     routing_phase,subject,chat_active,chat_inactive_at,create_hash)
-                VALUES (?,?,?,?,?,?,'NEW','QUEUED',?,?,IF(?='CHAT',DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 HOUR),NULL),?)
-                """,workspace,ticket,actor.account(),name,email,channel,subject,channel.equals("CHAT"),channel,digest(fields));
+                VALUES (?,?,?,?,?,?,'NEW','QUEUED',?,?,IF(?='CHAT',TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3)),NULL),?)
+                """,workspace,ticket,actor.account(),name,email,channel,subject,channel.equals("CHAT"),channel,inactiveSeconds,digest(fields));
             execute(c,"""
                 INSERT INTO messages(workspace_id,message_id,ticket_id,sender_type,sender_account_id,body)
                 VALUES (?,?,?,'CUSTOMER',?,?)
@@ -85,6 +87,11 @@ final class TicketStore {
             require(t.getRoutingPhase().equals("OFFERED") && t.getOfferId().equals(offerId.toString()),"Offer is no longer active");
             Offer offer = exists(offer(c,workspace,offerId),"Offer not found");
             require(offer.status().equals("OFFERED") && !offer.expired(),"Offer expired");
+            if(t.getChannel().equals("CHAT"))
+                require(Boolean.TRUE.equals(one(c,"""
+                    SELECT chat_active AND chat_inactive_at>UTC_TIMESTAMP(3)
+                    FROM tickets WHERE workspace_id=? AND ticket_id=?
+                    """,row->row.getBoolean(1),workspace,ticketId)),"Chat is inactive");
             require(eligible(c,workspace,offer.birb(),t.getChannel()),"Birb is no longer eligible");
             execute(c,"UPDATE offers SET status='ACCEPTED',version=version+1 WHERE workspace_id=? AND offer_id=?",workspace,offerId);
             execute(c,"""
@@ -121,9 +128,10 @@ final class TicketStore {
                 VALUES (?,?,?,'BIRB',?,?)
                 """,workspace,messageId,ticketId,birb,body);
             execute(c,"""
-                UPDATE tickets SET version=version+1,last_activity_at=UTC_TIMESTAMP(3),
-                    chat_inactive_at=IF(channel='CHAT',DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 HOUR),NULL)
-                WHERE workspace_id=? AND ticket_id=?
+                UPDATE tickets t JOIN policies p ON p.workspace_id=t.workspace_id
+                SET t.version=t.version+1,t.last_activity_at=UTC_TIMESTAMP(3),t.chat_active=(t.channel='CHAT'),
+                    t.chat_inactive_at=IF(t.channel='CHAT',TIMESTAMPADD(SECOND,COALESCE(p.chat_inactive_seconds,3600),UTC_TIMESTAMP(3)),NULL)
+                WHERE t.workspace_id=? AND t.ticket_id=?
                 """,workspace,ticketId);
             event(c,workspace,ticketId,"ticket",t.getVersion()+1,"MESSAGE_CREATED");
             return ticket(c,workspace,ticketId);
@@ -199,6 +207,29 @@ final class TicketStore {
         }
     }
 
+    /** Inactivity stops new chat offers; assigned work keeps its reservation until close. */
+    void expireInactiveChats(Connection c,UUID workspace) throws SQLException {
+        List<Inactive> due=list(c,"""
+            SELECT ticket_id,version,routing_phase,active_offer_id FROM tickets
+            WHERE workspace_id=? AND channel='CHAT' AND chat_active AND status<>'CLOSED'
+                AND chat_inactive_at<=UTC_TIMESTAMP(3) LIMIT 100
+            """,row->new Inactive(uuid(row,"ticket_id"),row.getLong("version"),
+                row.getString("routing_phase"),uuid(row,"active_offer_id")),workspace);
+        for(Inactive inactive:due) {
+            boolean assigned=inactive.phase().equals("ASSIGNED");
+            if(inactive.phase().equals("OFFERED"))
+                releaseCapacity(c,workspace,exists(offer(c,workspace,inactive.offer()),"Offer not found"),"RELEASED");
+            execute(c,"""
+                UPDATE tickets SET chat_active=FALSE,chat_inactive_at=NULL,version=version+1,
+                    routing_phase=IF(?,'ASSIGNED','NONE'),active_offer_id=IF(?,active_offer_id,NULL)
+                WHERE workspace_id=? AND ticket_id=?
+                """,assigned,assigned,workspace,inactive.id());
+            event(c,workspace,inactive.id(),"ticket",inactive.version()+1,"TICKET_CHAT_INACTIVE");
+        }
+    }
+
+    private record Inactive(UUID id,long version,String phase,UUID offer) {}
+
     int expireOffers(Connection c, UUID workspace) throws SQLException {
         List<Offer> offers = list(c,OFFERS+" AND status='OFFERED' AND expires_at<=UTC_TIMESTAMP(3) LIMIT 100",
             TicketStore::offer,workspace);
@@ -253,6 +284,7 @@ final class TicketStore {
     private static Ticket.Builder map(ResultSet r) throws SQLException {
         return Ticket.newBuilder().setId(id(r,"ticket_id")).setChannel(r.getString("channel"))
             .setStatus(r.getString("status")).setRoutingPhase(r.getString("routing_phase"))
+            .setChatActive(r.getBoolean("chat_active"))
             .setSubject(Objects.toString(r.getString("subject"),"")).setBirbId(id(r,"birb_id"))
             .setOfferId(id(r,"active_offer_id")).setOfferedBirbId(id(r,"offered_birb_id")).setVersion(r.getLong("version"));
     }

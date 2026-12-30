@@ -13,7 +13,8 @@ import static com.tinyceo.platform.Domain.*;
 final class RoutingStore {
     private final Database db;
     private final TicketStore tickets;
-    RoutingStore(Database db, TicketStore tickets) { this.db=db; this.tickets=tickets; }
+    private final PresenceStore presence;
+    RoutingStore(Database db, TicketStore tickets) { this.db=db; this.tickets=tickets; this.presence=new PresenceStore(db,tickets); }
 
     int drain() {
         // Only visit workspaces with durable work. Expired sessions and retired workspaces are ignored.
@@ -22,13 +23,23 @@ final class RoutingStore {
             WHERE w.retired_at IS NULL AND a.active_workspace_id=w.workspace_id
               AND (a.expires_at IS NULL OR a.expires_at>UTC_TIMESTAMP(3))
               AND (EXISTS(SELECT 1 FROM routing_cursor r WHERE r.workspace_id=w.workspace_id AND r.wake_version>r.handled_version)
-                OR EXISTS(SELECT 1 FROM offers o WHERE o.workspace_id=w.workspace_id AND o.status='OFFERED' AND o.expires_at<=UTC_TIMESTAMP(3)))
+                OR EXISTS(SELECT 1 FROM offers o WHERE o.workspace_id=w.workspace_id AND o.status='OFFERED' AND o.expires_at<=UTC_TIMESTAMP(3))
+                OR EXISTS(SELECT 1 FROM birb_sessions bs JOIN birbs b ON b.workspace_id=bs.workspace_id AND b.birb_id=bs.birb_id
+                    WHERE bs.workspace_id=w.workspace_id AND b.deleted_at IS NULL AND (
+                        (bs.connected AND (bs.last_heartbeat_at IS NULL OR bs.last_heartbeat_at<=TIMESTAMPADD(SECOND,-10,UTC_TIMESTAMP(3))))
+                        OR (NOT bs.connected AND bs.disconnect_due_at<=UTC_TIMESTAMP(3))
+                        OR (bs.connected AND NOT bs.at_desk AND bs.idle_due_at<=UTC_TIMESTAMP(3))))
+                OR EXISTS(SELECT 1 FROM tickets t WHERE t.workspace_id=w.workspace_id AND t.channel='CHAT'
+                    AND t.chat_active AND t.status<>'CLOSED' AND t.chat_inactive_at<=UTC_TIMESTAMP(3)))
             ORDER BY w.updated_at,w.workspace_id LIMIT 50
             """,row->uuid(row,"workspace_id")));
         int result = 0;
         for (UUID workspace : workspaces) {
             result += db.tx(c -> {
                 lockWorkspace(c,workspace);
+                // Inactive chats are removed before regular offer expiry can requeue them.
+                tickets.expireInactiveChats(c,workspace);
+                presence.processDue(c,workspace);
                 tickets.expireOffers(c,workspace);
                 int assigned = drainChannel(c,workspace,"CHAT")+drainChannel(c,workspace,"EMAIL");
                 // Rotation prevents older busy workspaces from starving later ones.
@@ -45,7 +56,7 @@ final class RoutingStore {
             Pending pending=one(c,"""
                 SELECT ticket_id,version FROM tickets
                 WHERE workspace_id=? AND channel=? AND routing_phase='QUEUED' AND status IN ('NEW','OPEN')
-                AND birb_id IS NULL AND (channel='EMAIL' OR chat_active)
+                AND birb_id IS NULL AND (channel='EMAIL' OR (chat_active AND chat_inactive_at>UTC_TIMESTAMP(3)))
                 ORDER BY created_at,ticket_id LIMIT 1
                 """,r->new Pending(uuid(r,"ticket_id"),r.getLong("version")),workspace,channel);
             if (pending==null) break;

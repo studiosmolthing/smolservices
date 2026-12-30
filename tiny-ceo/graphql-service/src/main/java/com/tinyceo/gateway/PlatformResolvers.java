@@ -37,6 +37,12 @@ final class PlatformResolvers {
                 .dataFetcher("changeBirbState", protect(false, e -> birb(office(e).changeState(
                     StateRequest.newBuilder().setBirbId(arg(e, "birbId"))
                         .setState(arg(e, "state")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("setLaptopConnection", protect(false, e -> birb(office(e).setLaptopConnection(
+                    LaptopConnectionRequest.newBuilder().setBirbId(arg(e, "birbId"))
+                        .setConnected(e.getArgument("connected")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("setAtDesk", protect(false, e -> birb(office(e).setAtDesk(
+                    DeskPresenceRequest.newBuilder().setBirbId(arg(e, "birbId"))
+                        .setAtDesk(e.getArgument("atDesk")).setExpectedVersion(version(e)).build()))))
                 .dataFetcher("createTicket", protect(true, e -> ticket(tickets(e, true).createTicket(
                     TicketRequest.newBuilder().setTicketId(arg(e, "ticketId")).setFirstMessageId(arg(e, "firstMessageId"))
                         .setChannel(arg(e, "channel")).setCustomerName(arg(e, "customerName"))
@@ -132,15 +138,17 @@ final class PlatformResolvers {
             Map.entry("room", b.getRoom()), Map.entry("x", b.getX()), Map.entry("y", b.getY()),
             Map.entry("version", Long.toString(b.getVersion())), Map.entry("chatUsed", b.getChatUsed()),
             Map.entry("emailUsed", b.getEmailUsed()), Map.entry("chatMax", b.getChatMax()),
-            Map.entry("emailMax", b.getEmailMax()));
+            Map.entry("emailMax", b.getEmailMax()), Map.entry("atDesk", b.getAtDesk()),
+            Map.entry("idleDueAt", b.getIdleDueAt()), Map.entry("disconnectDueAt", b.getDisconnectDueAt()));
     }
 
     private static Map<String, Object> ticket(Ticket t) {
-        return Map.of(
-            "id", t.getId(), "channel", t.getChannel(), "status", t.getStatus(),
-            "routingPhase", t.getRoutingPhase(), "subject", t.getSubject(), "birbId", t.getBirbId(),
-            "offerId", t.getOfferId(), "offeredBirbId", t.getOfferedBirbId(),
-            "version", Long.toString(t.getVersion()), "messages",
-            t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody())).toList());
+        return Map.ofEntries(
+            Map.entry("id", t.getId()), Map.entry("channel", t.getChannel()), Map.entry("status", t.getStatus()),
+            Map.entry("routingPhase", t.getRoutingPhase()), Map.entry("subject", t.getSubject()),
+            Map.entry("birbId", t.getBirbId()), Map.entry("offerId", t.getOfferId()),
+            Map.entry("offeredBirbId", t.getOfferedBirbId()), Map.entry("version", Long.toString(t.getVersion())),
+            Map.entry("chatActive", t.getChatActive()), Map.entry("messages",
+                t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody())).toList()));
     }
 }

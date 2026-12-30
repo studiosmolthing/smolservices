@@ -1,6 +1,8 @@
 package com.tinyceo.gateway;
 
 import com.tinyceo.contracts.Birb;
+import com.tinyceo.contracts.DeskPresenceRequest;
+import com.tinyceo.contracts.LaptopConnectionRequest;
 import com.tinyceo.contracts.Snapshot;
 import com.tinyceo.contracts.Ticket;
 import graphql.ExecutionInput;
@@ -45,6 +47,27 @@ final class GatewayContractTest {
     }
 
     @Test
+    void presenceMutationsUseOfficeSessionAndMapDeadlines() throws Exception {
+        var birb=Birb.newBuilder().setId("birb-1").setVersion(2).setAtDesk(false)
+            .setIdleDueAt("2026-12-31T01:00:00Z").build();
+        var deskRequest=DeskPresenceRequest.newBuilder().setBirbId("birb-1").setAtDesk(false).setExpectedVersion(1).build();
+        var desk=schema("tinyceo.v1.OfficeRpc/SetAtDesk",OFFICE,birb,deskRequest);
+        var deskResult=desk.execute(request("""
+            mutation { setAtDesk(birbId:"birb-1",atDesk:false,version:"1") { id atDesk idleDueAt } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(deskResult.getErrors().isEmpty(),deskResult.getErrors().toString());
+        assertEquals(Map.of("setAtDesk",Map.of("id","birb-1","atDesk",false,"idleDueAt","2026-12-31T01:00:00Z")),
+            deskResult.getData());
+        var connectionRequest=LaptopConnectionRequest.newBuilder().setBirbId("birb-1").setConnected(true).setExpectedVersion(2).build();
+        var laptop=schema("tinyceo.v1.OfficeRpc/SetLaptopConnection",OFFICE,birb.toBuilder().setConnected(true).setVersion(3).build(),connectionRequest);
+        var laptopResult=laptop.execute(request("""
+            mutation { setLaptopConnection(birbId:"birb-1",connected:true,version:"2") { connected version } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(laptopResult.getErrors().isEmpty(),laptopResult.getErrors().toString());
+        assertEquals(Map.of("setLaptopConnection",Map.of("connected",true,"version","3")),laptopResult.getData());
+    }
+
+    @Test
     void rejectsMissingOrWrongScopeWithoutCallingPlatform() throws Exception {
         var schema = schema("must-not-call", "must-not-send", null);
         var noOffice = schema.execute(request("{ office { birbs { id } } }", null, CUSTOMER));
@@ -63,6 +86,10 @@ final class GatewayContractTest {
 
     /** Fake transport: verifies the generated unary method name and outgoing session metadata. */
     private static GraphQL schema(String expectedMethod, String expectedToken, Object response) throws Exception {
+        return schema(expectedMethod,expectedToken,response,null);
+    }
+
+    private static GraphQL schema(String expectedMethod,String expectedToken,Object response,Object expectedRequest) throws Exception {
         Channel channel = new Channel() {
             @Override public String authority() { return "test"; }
 
@@ -79,7 +106,9 @@ final class GatewayContractTest {
                     }
                     @Override public void request(int count) {}
                     @Override public void cancel(String message, Throwable cause) {}
-                    @Override public void sendMessage(ReqT request) {}
+                    @Override public void sendMessage(ReqT request) {
+                        if(expectedRequest!=null) assertEquals(expectedRequest,request);
+                    }
                     @SuppressWarnings("unchecked")
                     @Override public void halfClose() {
                         listener.onHeaders(new Metadata());
