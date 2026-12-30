@@ -13,19 +13,31 @@ type MutationProps={
   busy:boolean;disabled:boolean;
 };
 type SettingsProps=MutationProps&{
-  settings?:OfficeSettings;appearanceFallback:AppearancePreference;onAppearancePreview:(value:AppearancePreference|undefined)=>void;onAppearanceRemember:(value:AppearancePreference)=>void;onClose:()=>void;error?:string;
+  settings?:OfficeSettings;canResetDemo:boolean;onResetDemo:()=>Promise<void>;appearanceFallback:AppearancePreference;onAppearancePreview:(value:AppearancePreference|undefined)=>void;onAppearanceRemember:(value:AppearancePreference)=>void;onClose:()=>void;error?:string;
 };
 type StateDraft=StateInput&{version?:string};
 const freshState=():StateDraft=>({id:crypto.randomUUID(),name:'',colour:'#5079A0',chatEligible:false,emailEligible:true,destination:'SOFA'});
 
-export function SettingsDialog({settings,appearanceFallback,onAppearancePreview,onAppearanceRemember,onClose,error,mutate,busy,disabled}:SettingsProps) {
-  const [tab,setTab]=useState<'states'|'team'|'appearance'>('states');
+export function SettingsDialog({settings,canResetDemo,onResetDemo,appearanceFallback,onAppearancePreview,onAppearanceRemember,onClose,error,mutate,busy,disabled}:SettingsProps) {
+  const [tab,setTab]=useState<'states'|'team'|'appearance'|'demo'>('states');
+  const [confirmReset,setConfirmReset]=useState(false);
+  useEffect(()=>{if(!canResetDemo){setConfirmReset(false);if(tab==='demo')setTab('states');}},[canResetDemo,tab]);
   return <Modal title="Office settings" onClose={onClose} wide error={error}>
     <nav className="settings-tabs" aria-label="Settings sections">
-      {(['states','team','appearance'] as const).map(value=><button key={value} className={tab===value?'selected':''} aria-pressed={tab===value} onClick={()=>setTab(value)}>{value==='team'?'Team & timeouts':titleCase(value)}</button>)}
+      {(['states','team','appearance',...(canResetDemo?['demo' as const]:[])] as const).map(value=><button key={value} className={tab===value?'selected':''} aria-pressed={tab===value} onClick={()=>setTab(value)}>{value==='team'?'Team & timeouts':titleCase(value)}</button>)}
     </nav>
     <div className="settings-content">
-      {tab==='appearance'?<AppearanceEditor appearance={settings?.appearance} fallback={appearanceFallback} disabled={disabled} busy={busy} mutate={mutate} onPreview={onAppearancePreview} onRemember={onAppearanceRemember}/>
+      {tab==='demo'&&canResetDemo?<section className="settings-section">
+        <h3>Reset demo office</h3>
+        <p className="muted">Start fresh with a new guest workspace. Existing birbs, tickets and settings will no longer be accessible; old demo data is retained for the expiry and cleanup policy. The CEO office is not affected.</p>
+        <p className="muted">You can reset once per public account (two office generations in total).</p>
+        {disabled&&<p className="muted">Reconnect to reset your office.</p>}
+        {confirmReset?<div className="delete-confirm" role="alert">
+          <strong>Replace your current demo office?</strong>
+          <p>This cannot be undone. Your previous conversation and office will not be accessible.</p>
+          <div className="form-actions"><button onClick={()=>setConfirmReset(false)}>Cancel</button><button className="danger-button" disabled={disabled||busy} onClick={()=>void onResetDemo()}>Confirm reset</button></div>
+        </div>:<div className="form-actions"><button className="danger-outline" disabled={disabled||busy} onClick={()=>setConfirmReset(true)}>Reset demo office</button></div>}
+      </section>:tab==='appearance'?<AppearanceEditor appearance={settings?.appearance} fallback={appearanceFallback} disabled={disabled} busy={busy} mutate={mutate} onPreview={onAppearancePreview} onRemember={onAppearanceRemember}/>
       :!settings?<p className="muted">Connect to your office to load availability and routing settings.</p>
       :tab==='states'?<StateSettings states={settings.states} mutate={mutate} busy={busy} disabled={disabled}/>
       :<PolicyEditor value={settings.policies} states={settings.states} mutate={mutate} busy={busy} disabled={disabled}/>}
