@@ -20,6 +20,7 @@ export type RoomBlueprint = {
   roomId: string; displayName: string;
   grid: {width: number; height: number};
   objects: {id: string; asset: string; layer: string; rect: Rect; interaction?: {onClick?: string}}[];
+  destinations?:{objectId:string;arrivalSlots:{tile:Tile}[]}[];
   collision: Rect[]; entrance: Tile | {tile: Tile};
 };
 const key = ({x, y}: Tile) => `${x},${y}`;
@@ -49,6 +50,24 @@ export function findPath(start: Tile, end: Tile, grid: RoomBlueprint['grid'], co
     }
   }
   return null;
+}
+
+export function walkable(tile:Tile,map:RoomBlueprint) {
+  return tile.x>=0&&tile.y>=0&&tile.x<map.grid.width&&tile.y<map.grid.height&&
+    !map.collision.some(r=>tile.x>=r.x&&tile.x<r.x+r.w&&tile.y>=r.y&&tile.y<r.y+r.h);
+}
+/** Reveal beside the capsule, never inside furniture or a blocked floor tile. */
+export function recruitSpawn(map:RoomBlueprint,destination:Tile):Tile {
+  const capsule=map.objects.find(object=>object.asset==='recruit_capsule')?.rect;
+  const entrance='tile' in map.entrance?map.entrance.tile:map.entrance;
+  const candidates:Tile[]=capsule?[
+    {x:capsule.x+capsule.w,y:capsule.y+capsule.h-1},
+    {x:capsule.x-1,y:capsule.y+capsule.h-1},
+    {x:Math.floor(capsule.x+capsule.w/2),y:capsule.y-1},
+    {x:Math.floor(capsule.x+capsule.w/2),y:capsule.y+capsule.h},
+    entrance
+  ]:[entrance];
+  return candidates.find(tile=>walkable(tile,map)&&findPath(tile,destination,map.grid,map.collision)!==null)??destination;
 }
 
 // Presence is separate from the availability selected by the birb or a timeout rule.
