@@ -39,7 +39,7 @@ final class Access {
 
             limits.reserveGuest(c);
             UUID account = UUID.randomUUID(), workspace = UUID.randomUUID();
-            execute(c, "INSERT INTO accounts(account_id,type,expires_at) VALUES (?, 'PUBLIC', DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 DAY))", account);
+            execute(c, "INSERT INTO accounts(account_id,type,is_demo_guest,expires_at) VALUES (?, 'PUBLIC', TRUE, DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 DAY))", account);
             execute(c, "INSERT INTO workspaces(workspace_id,account_id,generation) VALUES (?,?,1)", workspace, account);
             execute(c, "UPDATE accounts SET active_workspace_id=? WHERE account_id=?", workspace, account);
             seed(c, workspace);
@@ -79,10 +79,22 @@ final class Access {
     }
 
     static void lockWorkspace(Connection c, UUID workspace) throws SQLException {
-        UUID found = one(c, """
-             SELECT workspace_id FROM workspaces WHERE workspace_id=? AND retired_at IS NULL FOR UPDATE
-             """, r -> uuid(r,"workspace_id"), workspace);
-        if (found == null) throw Status.NOT_FOUND.withDescription("Workspace unavailable").asRuntimeException();
+        if (!lockLiveWorkspace(c,workspace))
+            throw Status.NOT_FOUND.withDescription("Workspace unavailable").asRuntimeException();
+    }
+
+    /** Revalidate a preselected workspace under its write lock; cleanup/reset can race selection. */
+    static boolean lockLiveWorkspace(Connection c,UUID workspace) throws SQLException {
+        UUID found=one(c,"""
+            SELECT workspace_id FROM workspaces WHERE workspace_id=? AND retired_at IS NULL FOR UPDATE
+            """,r->uuid(r,"workspace_id"),workspace);
+        if(found==null)return false;
+        Integer live=one(c,"""
+            SELECT 1 FROM workspaces w JOIN accounts a ON a.account_id=w.account_id
+            WHERE w.workspace_id=? AND a.active_workspace_id=w.workspace_id AND w.retired_at IS NULL
+            AND (a.expires_at IS NULL OR a.expires_at>UTC_TIMESTAMP(3))
+            """,r->r.getInt(1),workspace);
+        return live!=null;
     }
 
     static String issue(Connection c, UUID account, UUID workspace, String scope) throws SQLException {
