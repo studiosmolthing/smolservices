@@ -12,6 +12,7 @@ test('real capsule, workstation and cosmetic office controls',async ({page},info
   await activities.click();
   await expect(page.getByRole('button',{name:'☕ Coffee',exact:true})).toBeEnabled();
   await activities.click();
+  await page.getByRole('button',{name:'Fit office'}).click();
   const clickTile=async(x,y)=>{
     const box=await canvas.boundingBox();
     if(!box)throw new Error('Office map is not rendered.');

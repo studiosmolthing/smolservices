@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {ChatMessage,PolicySettings,Ticket} from '../src/api.ts';
-import {canChangeTicketStatus,canConvertTicket,canCustomerReply,canEndChat,latestTicket,messageName,ticketRoutingLabel,captureTicketConfirmation,matchesTicketConfirmation,captureEndChat,matchesEndChat} from '../src/ticket-model.ts';
+import {alertBirbIds,canChangeTicketStatus,canConvertTicket,canCustomerReply,canEndChat,latestTicket,messageName,ticketRoutingLabel,captureTicketConfirmation,matchesTicketConfirmation,captureEndChat,matchesEndChat} from '../src/ticket-model.ts';
 import {policyDraft,policyInput} from '../src/settings-model.ts';
 const ticket:Ticket={id:'ticket',channel:'CHAT',chatActive:true,retryPaused:false,status:'NEW',routingPhase:'QUEUED',subject:'Seeds',birbId:'',assigneeName:'',offerId:'',offeredBirbId:'',version:'1',messages:[]};
 const policy:PolicySettings={chatLimit:5,emailLimit:5,idleSeconds:600,disconnectSeconds:30,idleStateId:'',disconnectStateId:'',convertEnabled:false,endChatMode:'CLOSE',version:'1'};
@@ -59,4 +59,15 @@ test('End Chat binds reviewed ticket and policy version and action',()=>{
   assert.equal(matchesEndChat(captured,{...ticket,version:'2'},policy),false);
   assert.equal(matchesEndChat(captured,ticket,{...policy,version:'2',convertEnabled:true,endChatMode:'CONVERT'}),false);
   assert.equal(matchesEndChat(captured,ticket,{...policy,version:'2'}),false);
+});
+
+test('alerts follow offered and unanswered assigned conversations, not stale or closed work',()=>{
+  const customer:ChatMessage={id:'c',sender:'CUSTOMER',senderName:'Guest',body:'Hello'};
+  const reply:ChatMessage={id:'r',sender:'BIRB',senderName:'Lulu',body:'Hi'};
+  const assigned={...ticket,status:'OPEN',routingPhase:'ASSIGNED',birbId:'lulu',messages:[customer]};
+  assert.deepEqual([...alertBirbIds([{...ticket,routingPhase:'OFFERED',offeredBirbId:'lulu'}])],['lulu']);
+  assert.deepEqual([...alertBirbIds([assigned])],['lulu']);
+  assert.equal(alertBirbIds([{...assigned,messages:[customer,reply]}]).size,0);
+  assert.deepEqual([...alertBirbIds([{...assigned,messages:[customer,reply,customer]}])],['lulu']);
+  assert.equal(alertBirbIds([{...assigned,status:'CLOSED'},{...assigned,chatActive:false},ticket]).size,0);
 });

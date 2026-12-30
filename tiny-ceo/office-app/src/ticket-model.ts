@@ -42,3 +42,19 @@ export function matchesEndChat(confirmation:EndChatConfirmation|undefined,ticket
   return Boolean(confirmation&&ticket&&policy&&confirmation.ticketId===ticket.id&&confirmation.version===ticket.version&&
     confirmation.policyVersion===policy.version&&confirmation.mode===endMode(policy));
 }
+
+/** A routed offer or an assigned conversation still awaiting a birb reply. */
+export function alertBirbIds(tickets:Ticket[]):Set<string> {
+  const ids=new Set<string>();
+  for(const ticket of tickets){
+    if(isClosed(ticket)||ticket.channel==='CHAT'&&!ticket.chatActive)continue;
+    if(ticket.routingPhase==='OFFERED'&&ticket.offeredBirbId){ids.add(ticket.offeredBirbId);continue;}
+    if(ticket.routingPhase!=='ASSIGNED'||!ticket.birbId)continue;
+    for(let i=ticket.messages.length-1;i>=0;i--){
+      const sender=ticket.messages[i].sender;
+      if(sender==='CUSTOMER'){ids.add(ticket.birbId);break;}
+      if(sender==='BIRB')break;
+    }
+  }
+  return ids;
+}

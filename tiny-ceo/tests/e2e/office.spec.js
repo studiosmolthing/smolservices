@@ -3,6 +3,27 @@ import { test, expect } from '@playwright/test';
 test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('Office connected', {timeout: 30_000});
+  if(testInfo.project.name==='mobile'){
+    const viewport=page.locator('.office-map-viewport');
+    const overflow=()=>viewport.evaluate(el=>el.scrollWidth>el.clientWidth+1);
+    await expect.poll(overflow).toBe(true);
+    await page.getByRole('button',{name:'Fit office'}).click();await expect.poll(overflow).toBe(false);
+    await page.getByRole('button',{name:'Detail view'}).click();await expect.poll(overflow).toBe(true);
+    // A real touch gesture pans the map without opening a prop or birb.
+    await viewport.scrollIntoViewIfNeeded();
+    const box=await viewport.boundingBox();
+    const y=Math.max(24,Math.min(box.y+80,(page.viewportSize()?.height??800)-40));
+    const startX=box.x+box.width*.78,endX=box.x+box.width*.22;
+    const before=await viewport.evaluate(el=>el.scrollLeft);
+    const cdp=await page.context().newCDPSession(page);
+    try {
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:startX,y}]});
+      for(let step=1;step<=6;step++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:startX+(endX-startX)*step/6,y}]});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await expect.poll(()=>viewport.evaluate(el=>el.scrollLeft)).toBeGreaterThan(before+10);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }finally{await cdp.detach();}
+  }
   await page.getByRole('button', {name: /Recruit birb/}).click();
   await page.getByPlaceholder('e.g. Lulu').fill('Lulu');
   await page.getByRole('button', {name: /Welcome aboard/}).click();
@@ -18,17 +39,24 @@ test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
   await chat.getByRole('button', {name: 'Start chat'}).click();
   await expect(chat).toContainText('Do you sell seeds?');
   await chat.getByRole('button', {name: 'Close chat window'}).click();
-  await page.getByRole('button', {name: /Inbox/}).first().click();
+  const marker=page.getByRole('button',{name:'Open Lulu inbox: ticket needs attention',exact:true});
+  await expect(marker).toHaveAttribute('data-location','workstation',{timeout:15_000});
+  await marker.scrollIntoViewIfNeeded();
+  await page.screenshot({path:testInfo.outputPath('real-ticket-alert.png')});
+  await marker.click();
   await page.getByRole('button', {name: /Accept ticket/}).click({timeout: 15_000});
+  await expect(page.locator('.map-ticket-alert:not([hidden])')).toHaveCount(1);
   await page.getByPlaceholder('How can I help?').fill('Yes, of course!');
   await page.getByRole('button', {name: 'Send reply'}).click();
   await expect(page.locator('.conversation')).toContainText('Yes, of course!');
+  await expect(page.locator('.map-ticket-alert:not([hidden])')).toHaveCount(0);
   await page.screenshot({path:testInfo.outputPath('real-inbox.png'),fullPage:true});
   await page.getByRole('button', {name: /Close ticket/}).click();
   await page.getByRole('button', {name: 'Confirm close'}).click();
   await expect(page.locator('.conversation')).toContainText('This ticket is closed');
   await page.getByRole('button', {name: 'Close', exact:true}).click();
   await expect(page.locator('.birb-card')).toContainText('0/5');
+  await expect(page.locator('.map-ticket-alert:not([hidden])')).toHaveCount(0);
   await page.screenshot({path:testInfo.outputPath('real-office.png'),fullPage:true});
   // New browser context in the separate API tests proves isolation; verify PWA install assets.
   const manifest = await page.request.get('/manifest.webmanifest');
