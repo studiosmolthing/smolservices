@@ -33,6 +33,11 @@ test('real capsule, workstation and cosmetic office controls',async ({page},info
 
   // The first database-reserved desk is HQ Desk 1. Its monitor is at (13,5.5).
   // The workstation click relies on the current server-reported occupant, not a mock.
+  if(info.project.name==='desktop'){
+    const root=page.locator('#root');
+    await root.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    await expect.poll(()=>root.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  }
   await clickTile(13,5.5);
   const inbox=page.getByRole('dialog',{name:'Motion Birb’s inbox'});
   await expect(inbox).toBeVisible({timeout:10_000});
