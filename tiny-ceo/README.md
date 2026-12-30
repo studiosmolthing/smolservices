@@ -2,20 +2,50 @@
 
 A tiny pixel-art office where birbs answer customer tickets.
 
-## Architecture
+## Play the private preview
 
-- `office-app`: React and Phaser frontend.
-- `graphql-service`: GraphQL gateway for browser operations.
-- `platform-service`: Java/Vert.x business logic, SQL migrations, public REST and private gRPC.
-- `event-worker`: routing and asynchronous jobs.
-- `contracts`: shared Protobuf, GraphQL and public API contracts.
+Requirements: Docker with Compose (or GitHub Codespaces). From this repository:
 
-## Delivery
+```sh
+cd tiny-ceo
+./run-local.sh
+```
 
-1. Foundation: contracts, database migration, build structure.
-2. Playable office: recruit birbs, change availability, create chat/email, route, accept, reply and close.
-3. Event delivery: Kafka, transactional outbox and Debezium.
-4. Settings, timeout scenarios, CEO access and guest isolation.
-5. End-to-end tests, deployment and monitoring.
+Open http://localhost:8080. In Codespaces, forward port 8080 privately and open the forwarded HTTPS link. A stopped Codespace must be resumed; this is not persistent hosting.
 
-This branch introduces the foundation. It is not yet a runnable application. The approved product design and architecture are the implementation source of truth.
+1. Recruit Lulu and set her **Online**.
+2. Open **Ask a birb**, create a chat or email using a fictional `.test` email.
+3. Open the Inbox, accept Lulu's ticket, reply and close.
+4. Watch reserved capacity release and queued work route again.
+
+## Services
+
+| Service | Role |
+| --- | --- |
+| office-app | React/Phaser, responsive office, installable PWA |
+| graphql-service | GraphQL gateway to private gRPC |
+| platform-service | Java/Vert.x, state, tickets, routing and MySQL transactions |
+| event-worker | Durable routing and expired-offer polling via gRPC |
+| mysql | Liquibase-managed database |
+
+The browser caches static assets only. Writes require the running backend. The current preview is isolated per automatic guest session. No real customer data or email delivery.
+
+## Verify
+
+```sh
+python3 tests/e2e/smoke.py
+cd tests/e2e
+npm ci
+npx playwright install chromium
+npm test
+```
+
+Java contract/unit/real-MySQL tests and UI unit/build tests run in GitHub Actions. The Compose integration workflow exercises the real stack on desktop and mobile and keeps screenshots/test reports.
+
+## Next phases
+
+- Kafka + Debezium CDC, richer presence/timeout and settings, customer replies and channel conversion.
+- CEO login/read-only view, guest cleanup and abuse controls.
+- Public API and hosting, monitoring, scalable Kubernetes configuration.
+
+This is the first vertical slice, not the entire RFC. It is not yet a public deployment.

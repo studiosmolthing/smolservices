@@ -56,7 +56,8 @@ public final class GatewayMain {
                     return;
                 }
                 ctx.next();
-            })
+            });
+        router.post("/graphql")
             .handler(BodyHandler.create(false).setBodyLimit(MAX_BODY_BYTES))
             .handler(ctx -> execute(ctx, vertx, graphQL))
             .failureHandler(ctx -> respond(ctx, ctx.statusCode() == 413 ? 413 : 400,

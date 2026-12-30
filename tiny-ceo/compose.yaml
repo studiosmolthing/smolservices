@@ -1,0 +1,69 @@
+name: tiny-ceo
+services:
+  mysql:
+    image: mysql:26.10.0.1
+    environment:
+      MYSQL_DATABASE: tinyceo
+      MYSQL_USER: tinyceo
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Run ./run-local.sh first}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Run ./run-local.sh first}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  platform-service:
+    build:
+      context: .
+      dockerfile: infra/compose/java.Dockerfile
+      args: { MODULE: platform-service }
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/tinyceo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USER: tinyceo
+      DB_PASSWORD: ${DB_PASSWORD}
+      WORKER_TOKEN: ${WORKER_TOKEN:?Run ./run-local.sh first}
+      HTTP_PORT: 8080
+      GRPC_PORT: 9090
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: on-failure
+  graphql-service:
+    build:
+      context: .
+      dockerfile: infra/compose/java.Dockerfile
+      args: { MODULE: graphql-service }
+    environment:
+      PORT: 8081
+      GRPC_HOST: platform-service
+      GRPC_PORT: 9090
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
+    depends_on:
+      - platform-service
+    restart: on-failure
+  event-worker:
+    build:
+      context: .
+      dockerfile: infra/compose/java.Dockerfile
+      args: { MODULE: event-worker }
+    environment:
+      GRPC_HOST: platform-service
+      GRPC_PORT: 9090
+      WORKER_TOKEN: ${WORKER_TOKEN}
+      POLL_INTERVAL_MS: 1000
+    depends_on:
+      - platform-service
+    restart: on-failure
+  office-app:
+    build: ./office-app
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - platform-service
+      - graphql-service
+    restart: on-failure
+volumes:
+  mysql-data:

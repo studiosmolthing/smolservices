@@ -81,13 +81,13 @@ public final class PlatformMain {
                 return null;
             }, ignored->json(ctx,200,new JsonObject().put("status","UP")));
         });
-        router.post("/api/v1/guest-sessions").handler(this::unsafeRequest)
-            .handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
+        router.post("/api/v1/guest-sessions").handler(this::unsafeRequest);
+        router.post("/api/v1/guest-sessions").handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
                 String current=cookie(ctx.request(),OFFICE_COOKIE);
                 async(ctx,()->access.guest(current),session->sessionResponse(ctx,OFFICE_COOKIE,session));
             });
-        router.post("/api/v1/customer-sessions").handler(this::unsafeRequest)
-            .handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
+        router.post("/api/v1/customer-sessions").handler(this::unsafeRequest);
+        router.post("/api/v1/customer-sessions").handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
                 String office=cookie(ctx.request(),OFFICE_COOKIE),customer=cookie(ctx.request(),CUSTOMER_COOKIE);
                 async(ctx,()->access.customer(office,customer),session->sessionResponse(ctx,CUSTOMER_COOKIE,session));
             });
