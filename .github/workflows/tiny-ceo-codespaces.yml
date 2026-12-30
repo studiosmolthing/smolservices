@@ -1,0 +1,57 @@
+name: Tiny CEO Codespaces
+on:
+  pull_request:
+    paths:
+      - 'tiny-ceo/run-local.sh'
+      - 'tiny-ceo/compose.codespaces.yaml'
+      - 'tiny-ceo/infra/compose/render-codespace-nginx.py'
+      - 'tiny-ceo/office-app/nginx.conf'
+      - 'tiny-ceo/tests/e2e/codespace_origin.py'
+      - '.github/workflows/tiny-ceo-codespaces.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiny-ceo-codespaces-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  private-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tiny-ceo
+    env:
+      CODESPACES: 'true'
+      CODESPACE_NAME: ci-private-preview
+      GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
+    steps:
+      - uses: actions/checkout@v5
+      - name: Reject invalid preview configuration
+        run: |
+          if CODESPACE_NAME=bad/name bash run-local.sh; then exit 1; fi
+          if GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN=evil.test bash run-local.sh; then exit 1; fi
+          if PUBLIC_DEMO=true bash run-local.sh; then exit 1; fi
+      - name: Start real private preview
+        run: |
+          bash run-local.sh
+          git diff --exit-code -- office-app/nginx.conf
+          git check-ignore .codespace/nginx.conf
+          docker compose -f compose.yaml -f compose.codespaces.yaml exec -T office-app nginx -t
+      - name: Wait for both services
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 4 http://localhost:8080/health/ready &&
+              [[ $(curl -s --max-time 4 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' http://localhost:8080/graphql) == 403 ]]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Validate browser origin and non-bypass cases
+        run: python3 tests/e2e/codespace_origin.py
+      - name: Compose logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.codespaces.yaml logs --tail=100
+      - name: Stop disposable test stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.codespaces.yaml down -v
