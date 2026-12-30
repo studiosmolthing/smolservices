@@ -38,3 +38,26 @@ test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
   await page.screenshot({path:testInfo.outputPath('dark-office.png'),fullPage:true});
 });
+
+test('installed static PWA shell works offline without ticket data', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.getByRole('status')).toContainText('Office connected', {timeout: 30_000});
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await expect(page.getByRole('status')).toContainText('Office connected');
+  expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBeTruthy();
+  await context.setOffline(true);
+  try {
+    await page.reload({waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('heading', {name:'Tiny CEO'})).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Backend disconnected', {timeout: 15_000});
+    await expect(page.getByRole('button', {name:/Recruit birb/})).toBeDisabled();
+    expect(await page.evaluate(async () => {
+      const cacheNames=await caches.keys();
+      const keys=(await Promise.all(cacheNames.map(async name => (await caches.open(name)).keys()))).flat();
+      return keys.every(request => !new URL(request.url).pathname.startsWith('/api/') && new URL(request.url).pathname !== '/graphql');
+    })).toBeTruthy();
+  } finally {
+    await context.setOffline(false);
+  }
+});
