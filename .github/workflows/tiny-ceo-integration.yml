@@ -45,12 +45,17 @@ jobs:
           exit 1
       - name: Real API flow, concurrent capacity and isolation
         run: python3 tests/e2e/smoke.py
-      - name: Desktop and mobile browser tests
+      - name: Install browser test dependencies
+        timeout-minutes: 3
         run: |
           cd tests/e2e
           npm ci
-          npx playwright install --with-deps chromium
-          npm test
+          google-chrome --version
+      - name: Desktop and mobile browser tests
+        timeout-minutes: 8
+        run: |
+          cd tests/e2e
+          TINY_BROWSER_CHANNEL=chrome npm test
       - name: Ingress admission and rate-limit checks
         run: python3 tests/e2e/public_limits.py
       - name: Upload screenshots and test traces
