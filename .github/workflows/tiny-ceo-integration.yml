@@ -1,0 +1,64 @@
+name: Tiny CEO integration
+on:
+  pull_request:
+    paths:
+      - 'tiny-ceo/**'
+      - '.github/workflows/tiny-ceo-integration.yml'
+      - '.devcontainer/**'
+  push:
+    branches: [main]
+    paths:
+      - 'tiny-ceo/**'
+      - '.github/workflows/tiny-ceo-integration.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiny-ceo-integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tiny-ceo
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: tiny-ceo/tests/e2e/package-lock.json
+      - name: Build and start private Compose stack
+        run: bash run-local.sh
+      - name: Wait for platform and GraphQL
+        run: |
+          for i in $(seq 1 120); do
+            if curl -fsS http://localhost:8080/health/ready &&
+              curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'Origin: http://localhost:8080' -H 'X-Tiny-Request: 1' -d '{"query":"query { office { birbs { id } } }"}' http://localhost:8080/graphql | grep -Eq '^(200|401|403)$'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Real API flow, concurrent capacity and isolation
+        run: python3 tests/e2e/smoke.py
+      - name: Desktop and mobile browser tests
+        run: |
+          cd tests/e2e
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Upload screenshots and test traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiny-ceo-office-test-evidence
+          path: tiny-ceo/tests/e2e/test-results/
+          retention-days: 3
+      - name: Compose logs on failure
+        if: failure()
+        run: docker compose ps && docker compose logs --tail=200
+      - name: Stop test stack
+        if: always()
+        run: docker compose down -v
