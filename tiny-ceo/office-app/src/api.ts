@@ -1,11 +1,11 @@
 export type Birb = {
   id: string; name: string; species: string; colour: string; state: string;
-  connected: boolean; room: string; x: number; y: number; version: string;
+  connected: boolean; atDesk: boolean; room: string; x: number; y: number; version: string;
   chatUsed: number; emailUsed: number; chatMax: number; emailMax: number;
 };
 export type ChatMessage = { id: string; sender: string; body: string };
 export type Ticket = {
-  id: string; channel: string; status: string; routingPhase: string; subject: string;
+  id: string; channel: string; chatActive: boolean; status: string; routingPhase: string; subject: string;
   birbId: string; offerId: string; offeredBirbId: string; version: string; messages: ChatMessage[];
 };
 export type Snapshot = { birbs: Birb[]; tickets: Ticket[] };
@@ -14,8 +14,8 @@ export type NewTicket = {
   ticketId: string; firstMessageId: string; channel: Channel;
   customerName: string; customerEmail: string; subject: string; message: string;
 };
-const birbFields = 'id name species colour state connected room x y version chatUsed emailUsed chatMax emailMax';
-const ticketFields = 'id channel status routingPhase subject birbId offerId offeredBirbId version messages { id sender body }';
+const birbFields = 'id name species colour state connected atDesk room x y version chatUsed emailUsed chatMax emailMax';
+const ticketFields = 'id channel chatActive status routingPhase subject birbId offerId offeredBirbId version messages { id sender body }';
 async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch(path, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -47,6 +47,16 @@ export const api = {
     return (await graph<{changeBirbState: Birb}>(`mutation($birbId:ID!,$state:String!,$version:String!) {
       changeBirbState(birbId:$birbId,state:$state,version:$version) { ${birbFields} }
     }`, {birbId: birb.id, state, version: birb.version}, AbortSignal.timeout(15000))).changeBirbState;
+  },
+  async setLaptopConnection(birb: Birb, connected: boolean) {
+    return (await graph<{setLaptopConnection: Birb}>(`mutation($birbId:ID!,$connected:Boolean!,$version:String!) {
+      setLaptopConnection(birbId:$birbId,connected:$connected,version:$version) { ${birbFields} }
+    }`, {birbId: birb.id, connected, version: birb.version}, AbortSignal.timeout(15000))).setLaptopConnection;
+  },
+  async setAtDesk(birb: Birb, atDesk: boolean) {
+    return (await graph<{setAtDesk: Birb}>(`mutation($birbId:ID!,$atDesk:Boolean!,$version:String!) {
+      setAtDesk(birbId:$birbId,atDesk:$atDesk,version:$version) { ${birbFields} }
+    }`, {birbId: birb.id, atDesk, version: birb.version}, AbortSignal.timeout(15000))).setAtDesk;
   },
   async createTicket(input: NewTicket) {
     return (await graph<{createTicket: Ticket}>(`mutation($ticketId:ID!,$firstMessageId:ID!,$channel:String!,$customerName:String!,$customerEmail:String!,$subject:String!,$message:String!) {

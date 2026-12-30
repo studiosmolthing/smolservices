@@ -135,3 +135,17 @@ textarea{resize:vertical;min-height:68px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 .dialog-error{margin:10px 12px 0;padding:9px;border:1px solid #c88c82;border-radius:7px;color:#792d21;background:#fce7e3;font-size:.8rem}
+
+/* Presence controls mirror the backend's independent laptop and desk states. */
+.presence-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}
+.presence-item{display:grid;grid-template-rows:1fr auto;gap:4px;min-width:0}
+.presence-item small{font-size:.69rem;line-height:1.3;font-weight:600;overflow-wrap:anywhere}
+.presence-item button{width:100%;font-size:.75rem;padding:6px;min-height:44px;line-height:1.3;white-space:normal}
+.presence-warning{color:#805018;font-weight:700}
+[data-theme="dark"] .presence-warning{color:#ffd590}
+.inbox-presence{padding:8px 16px 12px;border-bottom:1px solid var(--line)}
+.inbox-presence .presence-controls{max-width:460px;margin-top:0;padding-top:0;border-top:0}
+.inbox-presence>.muted{display:block;font-size:.76rem;margin-top:5px}
+.presence-help{margin:0;padding-left:20px;font-size:.83rem}
+.presence-help li+li{margin-top:5px}
+.channel-activity{display:block;font-weight:normal}

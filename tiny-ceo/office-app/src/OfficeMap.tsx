@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import type { Birb } from './api';
-import { findPath, spriteKey, type RoomBlueprint, type Tile } from './model';
+import { findPath, spriteKey, mapAvailabilityLabel, type RoomBlueprint, type Tile } from './model';
 
 const TILE = 32;
 const WIDTH = 40 * TILE, HEIGHT = 30 * TILE;
@@ -94,7 +94,7 @@ class OfficeScene extends Phaser.Scene {
       visual={group,sprite,name,status,marker,destination:entry};this.visuals.set(birb.id,visual);
     }
     visual.name.setText(birb.name);
-    visual.status.setText(birb.connected || state!=='ONLINE' ? state : 'DISCONNECTED').setColor(statusColors[state]??'#E3E8ED');
+    visual.status.setText(mapAvailabilityLabel(birb)).setColor(statusColors[state]??'#E3E8ED');
     visual.marker.setVisible(hasAlert);
     if(visual.destination.x===end.x && visual.destination.y===end.y) return;
     visual.walk?.stop();

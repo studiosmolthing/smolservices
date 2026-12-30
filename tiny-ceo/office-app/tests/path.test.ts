@@ -26,3 +26,18 @@ for (const room of ['hq','annex','studio']) {
     }
   });
 }
+import {mapAvailabilityLabel,presenceLabels} from '../src/model.ts';
+test('laptop close does not hide the actual availability or imply idle',()=>{
+  const birb={state:'ONLINE',connected:false,atDesk:true};
+  assert.equal(mapAvailabilityLabel(birb),'ONLINE · DISCONNECTED');
+  assert.deepEqual(presenceLabels(birb),{laptop:'Laptop closed · disconnected',location:'At desk'});
+});
+test('walk away is independent of disconnect and core state',()=>{
+  const birb={state:'AWAY',connected:true,atDesk:false};
+  assert.equal(mapAvailabilityLabel(birb),'AWAY · IDLE');
+  assert.equal(presenceLabels(birb).location,'Away from desk · idle');
+  assert.equal(mapAvailabilityLabel({...birb,connected:false}),'AWAY · DISCONNECTED · IDLE');
+});
+test('returning after a timeout does not invent an Online state',()=>{
+  assert.equal(mapAvailabilityLabel({state:'OFFLINE',atDesk:true,connected:true}),'OFFLINE');
+});

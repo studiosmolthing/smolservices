@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {OfficeMap,roomKey} from './OfficeMap';
 import {AskBirb,InboxDialog,Modal,RecruitDialog,StateButtons} from './Dialogs';
 import {Sprite} from './Sprite';
+import {PresenceControls} from './PresenceControls';
 import {titleCase} from './model';
 import {useOffice} from './useOffice';
 import './style.css';
@@ -36,7 +37,7 @@ function App() {
       {error&&<div className="error" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={clearError}>×</button></div>}
       <div className="workspace">
         <section className="map-panel">
-          <div className="section-header"><div><h3>Office</h3><small>Click a birb to open its inbox.</small></div><div className="room-tabs" aria-label="Office rooms">{rooms.map(r=><button key={r} className={room===r?'selected':''} aria-pressed={room===r} onClick={()=>setRoom(r)}>{roomNames[r]}</button>)}</div></div>
+          <div className="section-header"><div><h3>Office</h3><small>Click a birb to open its laptop and inbox.</small></div><div className="room-tabs" aria-label="Office rooms">{rooms.map(r=><button key={r} className={room===r?'selected':''} aria-pressed={room===r} onClick={()=>setRoom(r)}>{roomNames[r]}</button>)}</div></div>
           <OfficeMap room={room} birbs={birbs} alertIds={alerts} dark={theme==='dark'} onBirb={setInbox} onRecruit={()=>{if(!disabled)setRecruit(true);}}/>
           <footer className="map-footer"><span>☕ Coffee corner</span><span>🏓 Play zone</span><span>🪑 {birbs.filter(b=>roomKey(b.room)===room).length}/8 work spots</span></footer>
         </section>
@@ -46,8 +47,8 @@ function App() {
           <div className="team-list">{!snapshot?<p className="roster-empty">Waiting for your real office data…</p>:birbs.length===0?<div className="roster-empty"><Sprite species="cockatiel" colour="lutino" size={64}/><h3>A very quiet office.</h3><p>Recruit your first birb, set them online and ask a question.</p></div>:birbs.map(b=><article className="birb-card" key={b.id}>
             <button className="birb-person" onClick={()=>{setRoom(roomKey(b.room));setInbox(b.id);}}><Sprite species={b.species} colour={b.colour}/><span><strong>{b.name} {alerts.has(b.id)&&<b className="offer-mark">!</b>}</strong><small>{titleCase(b.species)} · {roomNames[roomKey(b.room)]}</small></span><span className={'status '+b.state.toLowerCase()}>{titleCase(b.state)}</span></button>
             <StateButtons birb={b} mutate={mutate} busy={busy} disabled={disabled}/>
+            <PresenceControls birb={b} mutate={mutate} busy={busy} disabled={disabled}/>
             <div className="capacity"><div><span>💬 Chat <b>{b.chatUsed}/{b.chatMax}</b></span><progress value={b.chatUsed} max={b.chatMax||1}/></div><div><span>✉ Email <b>{b.emailUsed}/{b.emailMax}</b></span><progress value={b.emailUsed} max={b.emailMax||1}/></div></div>
-            {!b.connected&&b.state.toUpperCase()==='ONLINE'&&<small className="muted">Laptop disconnected</small>}
           </article>)}</div>
         </aside>
       </div>
@@ -60,7 +61,7 @@ function App() {
     {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {settings&&<Modal title="Office settings" onClose={()=>setSettings(false)} error={error}>
       <div className="dialog-form"><h3>Appearance</h3><div className="theme-options">{(['bright','light','dark'] as Theme[]).map(t=><button key={t} className={`theme-chip ${t} ${theme===t?'selected':''}`} aria-pressed={theme===t} onClick={()=>setTheme(t)}>{titleCase(t)}</button>)}</div><p className="muted">Your theme is saved on this device.</p>
-      <h3>Availability</h3><table className="settings-table"><thead><tr><th>State</th><th>Chat</th><th>Email</th></tr></thead><tbody><tr><td><span className="status online">Online</span></td><td>✓</td><td>✓</td></tr><tr><td><span className="status away">Away</span></td><td>–</td><td>✓</td></tr><tr><td><span className="status offline">Offline</span></td><td>–</td><td>–</td></tr></tbody></table><p className="muted">Round-robin routing · default 5 chat and 5 email slots per birb. Advanced policies and custom states come in a later phase.</p></div>
+      <h3>Availability</h3><table className="settings-table"><thead><tr><th>State</th><th>Chat</th><th>Email</th></tr></thead><tbody><tr><td><span className="status online">Online</span></td><td>✓</td><td>✓</td></tr><tr><td><span className="status away">Away</span></td><td>–</td><td>✓</td></tr><tr><td><span className="status offline">Offline</span></td><td>–</td><td>–</td></tr></tbody></table><p className="muted">Round-robin routing · default 5 chat and 5 email slots per birb. Advanced policies and custom states come in a later phase.</p><h3>Virtual presence</h3><ul className="presence-help"><li><strong>Close laptop:</strong> disconnects the birb and starts the disconnect timeout.</li><li><strong>Walk away:</strong> moves the birb away from its desk and starts the idle timeout.</li><li>Reopen or return to cancel the relevant timer. If a rule already changed availability, choose the desired state again.</li></ul></div>
     </Modal>}
   </>;
 }
