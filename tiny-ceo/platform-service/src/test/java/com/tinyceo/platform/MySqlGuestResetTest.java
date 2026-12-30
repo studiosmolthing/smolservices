@@ -41,7 +41,7 @@ class MySqlGuestResetTest {
 
         // Exercise actual HTTP route and cookie rotation, not only the store.
         Vertx vertx=Vertx.vertx();
-        try(var executor=Executors.newVirtualThreadPerTaskExecutor(); var client=HttpClient.newHttpClient()) {
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor(); var client=HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
             var server=vertx.createHttpServer().requestHandler(new PlatformMain(vertx,db,false,null,executor).router())
                 .listen(0,"127.0.0.1").toCompletionStage().toCompletableFuture().join();
             String origin="http://127.0.0.1:"+server.actualPort();
