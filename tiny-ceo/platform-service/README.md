@@ -38,3 +38,5 @@ Java / Vert.x business operations and private gRPC. MySQL remains the source of 
 Unit tests validate inputs, UUIDs, version checks and UTF-8 budgets. Run the MySQL-backed integration tests against a disposable schema by providing `DB_TEST_URL`, `DB_TEST_USER`, `DB_TEST_PASSWORD` during Maven tests. They cover real migrations, race-safe routing, capacity, retries, message-ID conflicts, snapshot limits, guest isolation, deterministic presence deadlines, independent heartbeats, chat inactivity, custom state lifecycle, policy constraints, removal/reallocation, scoped follow-up and channel conversion.
 
 Developer REST API: [OpenAPI contract and curl walkthrough](../contracts/openapi/README.md). The initial private REST contract exposes core-state and ticket operations; newer settings, presence and lifecycle operations use GraphQL/gRPC.
+
+Expired synthetic guest data: [disabled-by-default cleanup and retention safeguards](../docs/guest-expiry-cleanup.md).

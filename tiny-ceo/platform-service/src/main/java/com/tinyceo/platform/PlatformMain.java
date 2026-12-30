@@ -47,6 +47,7 @@ public final class PlatformMain {
         String workerToken=env("WORKER_TOKEN");
         if (workerToken.length()<32) throw new IllegalArgumentException("WORKER_TOKEN must contain at least 32 characters");
         db.migrate();
+        GuestCleanup cleanup=GuestCleanup.configured(db);
         CeoConfig ceo=CeoConfig.from(System.getenv(),secureCookie,publicOrigin);
         CeoStore.revokeUnexpectedSubjects(db,ceo==null?null:ceo.subject());
 
@@ -66,6 +67,7 @@ public final class PlatformMain {
             platform.ceoConfig=ceo;
             vertx.createHttpServer().requestHandler(platform.router())
                 .listen(httpPort).toCompletionStage().toCompletableFuture().join();
+            cleanup.start(vertx,executor);
             Runtime.getRuntime().addShutdownHook(new Thread(()->{
                 server.shutdown();
                 vertx.close();
