@@ -1,0 +1,37 @@
+import {test,expect} from '@playwright/test';
+
+test('both customer and birb messages display the same persisted timestamps',async ({page})=>{
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await expect(page.getByRole('status')).toContainText('Office connected',{timeout:30_000});
+  await page.getByRole('button',{name:/Recruit birb/}).click();
+  await page.getByPlaceholder('e.g. Lulu').fill('Lulu');
+  await page.getByRole('button',{name:/Welcome aboard/}).click();
+  await page.locator('.birb-card').getByRole('button',{name:'Online',exact:true}).click();
+  await page.getByRole('button',{name:/Ask a birb/}).click();
+  const chat=page.getByRole('region',{name:'Ask a Birb'});
+  await chat.getByPlaceholder('Your display name').fill('Demo');
+  await chat.getByLabel('Demo email').fill('demo@example.test');
+  await chat.getByPlaceholder('Seed questions').fill('Timestamp check');
+  await chat.getByPlaceholder('Hi birb!').fill('Time for seeds?');
+  await chat.getByRole('button',{name:'Start chat'}).click();
+  const customerTime=chat.locator('.message').filter({hasText:'Time for seeds?'}).locator('time');
+  await expect(customerTime).toBeVisible();
+  const initial=await customerTime.getAttribute('datetime');
+  expect(initial).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+  await chat.getByRole('button',{name:'Close chat window'}).click();
+  await page.getByRole('button',{name:/Inbox/}).first().click();
+  const inbox=page.getByRole('dialog',{name:'Office inbox'});
+  await expect(inbox.locator('.message').filter({hasText:'Time for seeds?'}).locator('time')).toHaveAttribute('datetime',initial);
+  await inbox.getByRole('button',{name:/Accept ticket/}).click({timeout:20_000});
+  await inbox.getByPlaceholder('How can I help?').fill('Seeds are ready!');
+  await inbox.getByRole('button',{name:'Send reply'}).click();
+  const replyTime=inbox.locator('.message').filter({hasText:'Seeds are ready!'}).locator('time');
+  await expect(replyTime).toBeVisible();
+  const reply=await replyTime.getAttribute('datetime');
+  expect(reply).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+  expect(Date.parse(reply)).toBeGreaterThanOrEqual(Date.parse(initial));
+  await inbox.getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:/Ask a birb/}).click();
+  await expect(chat.locator('.message').filter({hasText:'Seeds are ready!'}).locator('time')).toHaveAttribute('datetime',reply);
+});

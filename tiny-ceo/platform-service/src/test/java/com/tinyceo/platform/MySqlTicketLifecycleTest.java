@@ -6,6 +6,8 @@ import io.grpc.StatusRuntimeException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -78,6 +80,10 @@ final class MySqlTicketLifecycleTest {
         Ticket replied=f.customerReply(pending,message,"One more question");
         assertEquals("OPEN",replied.getStatus());
         assertEquals(2,replied.getMessagesCount());
+        String stored=f.db.tx(c->Database.one(c,"SELECT created_at FROM messages WHERE workspace_id=? AND message_id=?",
+            row->row.getObject(1,LocalDateTime.class).toInstant(ZoneOffset.UTC).toString(),f.workspace,UUID.fromString(message)));
+        assertEquals(stored,replied.getMessages(1).getCreatedAt());
+        assertEquals(initial.getMessages(0).getCreatedAt(),replied.getMessages(0).getCreatedAt());
         assertEquals("Guest",replied.getMessages(1).getSenderName());
         assertEquals(replied,f.customerReply(pending,message,"One more question"));
         assertEquals(Status.Code.ALREADY_EXISTS,assertThrows(StatusRuntimeException.class,()->

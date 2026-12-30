@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -33,7 +35,7 @@ final class TicketStore {
         WHERE t.workspace_id=?
         """.formatted(OfferRetry.MAX_ATTEMPTS);
     private static final String MESSAGES = """
-        SELECT m.message_id,m.ticket_id,m.sender_type,m.body,
+        SELECT m.message_id,m.ticket_id,m.sender_type,m.body,m.created_at,
                COALESCE(sender.name,t.customer_name,'') AS sender_name
         FROM messages m JOIN tickets t ON t.workspace_id=m.workspace_id AND t.ticket_id=m.ticket_id
         LEFT JOIN birbs sender ON sender.workspace_id=m.workspace_id AND sender.birb_id=m.sender_birb_id
@@ -478,6 +480,7 @@ final class TicketStore {
 
     private static ChatMessage message(ResultSet row) throws SQLException {
         return ChatMessage.newBuilder().setId(id(row,"message_id")).setSender(row.getString("sender_type"))
-            .setBody(row.getString("body")).setSenderName(row.getString("sender_name")).build();
+            .setBody(row.getString("body")).setSenderName(row.getString("sender_name"))
+            .setCreatedAt(row.getObject("created_at",LocalDateTime.class).toInstant(ZoneOffset.UTC).toString()).build();
     }
 }

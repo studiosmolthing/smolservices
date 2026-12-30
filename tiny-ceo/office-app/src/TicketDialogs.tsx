@@ -5,6 +5,7 @@ import {Sprite} from './Sprite';
 import {StateBadge} from './StateBadge';
 import {PresenceControls} from './PresenceControls';
 import {titleCase} from './model';
+import {MessageTimestamp} from './MessageTimestamp';
 import {canChangeTicketStatus,canConvertTicket,canCustomerReply,canEndChat,isClosed,latestTicket,messageName,ticketRoutingLabel,captureTicketConfirmation,matchesTicketConfirmation,captureEndChat,matchesEndChat,type TicketConfirmation,type EndChatConfirmation} from './ticket-model';
 
 type ActionProps={mutate:<T>(action:()=>Promise<T>)=>Promise<T|undefined>;busy:boolean;disabled:boolean;error?:string};
@@ -12,7 +13,7 @@ function MessageList({messages,customer=false}:{messages:ChatMessage[];customer?
   const ref=useRef<HTMLDivElement>(null),stick=useRef(true);
   useEffect(()=>{if(stick.current&&ref.current)ref.current.scrollTop=ref.current.scrollHeight;},[messages.length]);
   return <div className={customer?'customer-messages':'message-list'} ref={ref} role="log" aria-live="polite" onScroll={e=>{const el=e.currentTarget;stick.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;}}>
-    {messages.map(message=><div className={message.sender==='BIRB'?'message from-birb':'message'} key={message.id}><strong>{messageName(message,customer)}</strong><p>{message.body}</p></div>)}
+    {messages.map(message=><div className={message.sender==='BIRB'?'message from-birb':'message'} key={message.id}><div className="message-meta"><strong>{messageName(message,customer)}</strong><MessageTimestamp createdAt={message.createdAt}/></div><p>{message.body}</p></div>)}
   </div>;
 }
 function TicketBadge({ticket}:{ticket:Ticket}) {
