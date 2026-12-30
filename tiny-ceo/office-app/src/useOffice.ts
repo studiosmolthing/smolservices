@@ -24,14 +24,62 @@ export function useOffice() {
     mounted.current=true;
     let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined;
     let initialized=false,polling=false,wakePending=false,networkIssue=false,failures=0;
+    let socket:WebSocket|undefined, reconnectTimer:ReturnType<typeof setTimeout>|undefined;
+    let retryMs=1000, invalidationPending=false;
     const active=()=>!cancelled&&shouldPoll(document.hidden,navigator.onLine);
     function clearTimer(){if(timer!==undefined){clearTimeout(timer);timer=undefined;}}
     function schedule(delay:number){
       clearTimer();
       if(active())timer=setTimeout(()=>void tick(),delay);
     }
+    const canConnect=()=>active()&&initialized&&failures===0;
+    const fallbackDelay=()=>failures===0&&socket&&socket.readyState===WebSocket.OPEN?5000:pollDelay(failures);
+    function stopSocket(){
+      if(reconnectTimer!==undefined){clearTimeout(reconnectTimer);reconnectTimer=undefined;}
+      const previous=socket;socket=undefined;
+      previous?.close();
+    }
+    function invalidate(){
+      if(!canConnect()||inFlight.current)return;
+      if(polling){wakePending=true;return;}
+      if(invalidationPending)return;
+      invalidationPending=true;
+      schedule(150);
+    }
+    function retrySocket(){
+      if(!canConnect()||reconnectTimer!==undefined)return;
+      reconnectTimer=setTimeout(()=>{
+        reconnectTimer=undefined;connectSocket();
+      },retryMs);
+      retryMs=Math.min(60000,retryMs*2);
+    }
+    function connectSocket(){
+      if(!canConnect()||socket||reconnectTimer!==undefined||typeof WebSocket==='undefined')return;
+      try {
+        const url=new URL('/events',window.location.href);
+        url.protocol=url.protocol==='https:'?'wss:':'ws:';
+        const next=new WebSocket(url);
+        socket=next;
+        next.onopen=()=>{
+          if(socket!==next||!canConnect()){next.close();return;}
+          retryMs=1000;invalidate();
+        };
+        next.onmessage=event=>{
+          if(socket===next&&event.data==='{"type":"office_changed"}')invalidate();
+        };
+        next.onclose=()=>{
+          if(socket!==next)return;
+          socket=undefined;
+          if(canConnect()){
+            if(!polling&&!invalidationPending&&timer!==undefined)schedule(pollDelay(0));
+            retrySocket();
+          }
+        };
+        next.onerror=()=>next.close();
+      }catch{retrySocket();}
+    }
     async function tick(){
-      timer=undefined;
+      timer=undefined;invalidationPending=false;
       if(!active())return;
       if(polling){wakePending=true;return;}
       if(inFlight.current){schedule(1000);return;}
@@ -46,6 +94,7 @@ export function useOffice() {
         }
         if(await refresh()){
           failures=0;
+          connectSocket();
           if(networkIssue){setError('');networkIssue=false;}
         }else{failures=Math.min(failures+1,3);networkIssue=true;}
       }catch(error){
@@ -55,15 +104,16 @@ export function useOffice() {
         }
       }finally{
         polling=false;
+        if(failures>0)stopSocket();
         if(active()){
-          const delay=wakePending&&failures===0?0:pollDelay(failures);
+          const delay=wakePending&&failures===0?0:fallbackDelay();
           wakePending=false;
           schedule(delay);
         }
       }
     }
     const pause=()=>{
-      clearTimer();
+      clearTimer();invalidationPending=false;stopSocket();
       if(!navigator.onLine){
         networkIssue=true;generation.current++;
         setConnection('offline');
@@ -83,7 +133,7 @@ export function useOffice() {
     setConnection(navigator.onLine?'connecting':'offline');setError('');
     wake();
     return ()=>{
-      cancelled=true;mounted.current=false;generation.current++;clearTimer();
+      cancelled=true;mounted.current=false;generation.current++;clearTimer();stopSocket();
       document.removeEventListener('visibilitychange',visibility);
       window.removeEventListener('online',wake);
       window.removeEventListener('offline',pause);

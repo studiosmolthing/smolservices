@@ -6,6 +6,11 @@ on:
       - 'tiny-ceo/run-cdc.sh'
       - 'tiny-ceo/infra/compose/cdc/**'
       - 'tiny-ceo/tests/e2e/cdc-smoke.py'
+      - 'tiny-ceo/tests/e2e/realtime-smoke.py'
+      - 'tiny-ceo/graphql-service/**'
+      - 'tiny-ceo/contracts/proto/**'
+      - 'tiny-ceo/office-app/nginx.conf'
+      - 'tiny-ceo/office-app/src/useOffice.ts'
       - 'tiny-ceo/event-worker/**'
       - '.github/workflows/tiny-ceo-cdc.yml'
   workflow_dispatch:
@@ -29,6 +34,8 @@ jobs:
         run: curl --fail --retry 20 --retry-all-errors --retry-delay 3 http://localhost:8080/health/ready
       - name: Verify CDC bytes, offsets and outage recovery
         run: python3 tests/e2e/cdc-smoke.py
+      - name: Verify scoped CDC WebSockets and session revocation
+        run: python3 tests/e2e/realtime-smoke.py
       - name: Diagnostic status on failure
         if: failure()
         run: docker compose -f compose.yaml -f compose.cdc.yaml ps
