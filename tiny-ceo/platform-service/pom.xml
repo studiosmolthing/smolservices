@@ -1,0 +1,5 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+ <parent><groupId>com.tinyceo</groupId><artifactId>tiny-ceo</artifactId><version>0.1.0-SNAPSHOT</version></parent><artifactId>platform-service</artifactId>
+ <properties><app.mainClass>com.tinyceo.platform.PlatformMain</app.mainClass></properties><dependencies><dependency><groupId>com.tinyceo</groupId><artifactId>contracts</artifactId><version>0.1.0-SNAPSHOT</version></dependency><dependency><groupId>io.vertx</groupId><artifactId>vertx-web</artifactId></dependency><dependency><groupId>io.grpc</groupId><artifactId>grpc-netty-shaded</artifactId></dependency><dependency><groupId>org.liquibase</groupId><artifactId>liquibase-core</artifactId><version>5.0.2</version></dependency><dependency><groupId>com.mysql</groupId><artifactId>mysql-connector-j</artifactId><version>9.5.0</version></dependency><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency></dependencies>
+ <build><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-shade-plugin</artifactId></plugin></plugins></build>
+</project>
