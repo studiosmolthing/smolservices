@@ -6,17 +6,44 @@ message Empty {}
 message Birb { string id = 1; string name = 2; string species = 3; string colour = 4; string state = 5; bool connected = 6; string room = 7; int32 x = 8; int32 y = 9; int64 version = 10; int32 chat_used = 11; int32 email_used = 12; int32 chat_max = 13; int32 email_max = 14; bool at_desk = 15; string idle_due_at = 16; string disconnect_due_at = 17; }
 message Ticket { string id = 1; string channel = 2; string status = 3; string routing_phase = 4; string subject = 5; string birb_id = 6; string offer_id = 7; string offered_birb_id = 8; int64 version = 9; repeated ChatMessage messages = 10; bool chat_active = 11; bool retry_paused = 12; }
 message ChatMessage { string id = 1; string sender = 2; string body = 3; }
-message Snapshot { repeated Birb birbs = 1; repeated Ticket tickets = 2; }
+message StateDefinition {
+  string id = 1; string name = 2; string colour = 3; bool core = 4;
+  bool chat_eligible = 5; bool email_eligible = 6; string destination = 7; int64 version = 8;
+}
+message PolicySettings {
+  int32 chat_limit = 1; int32 email_limit = 2; int32 idle_seconds = 3; int32 disconnect_seconds = 4;
+  string idle_state_id = 5; string disconnect_state_id = 6; int64 version = 7;
+}
+message OfficeSettings { repeated StateDefinition states = 1; PolicySettings policies = 2; }
+message Snapshot { repeated Birb birbs = 1; repeated Ticket tickets = 2; OfficeSettings settings = 3; }
 message RecruitRequest { string birb_id = 1; string name = 2; string species = 3; string colour = 4; }
 message StateRequest { string birb_id = 1; string state = 2; int64 expected_version = 3; }
 message LaptopConnectionRequest { string birb_id = 1; bool connected = 2; int64 expected_version = 3; }
 message DeskPresenceRequest { string birb_id = 1; bool at_desk = 2; int64 expected_version = 3; }
+message CreateStateRequest {
+  string state_id = 1; string name = 2; string colour = 3; bool chat_eligible = 4;
+  bool email_eligible = 5; string destination = 6;
+}
+message UpdateStateRequest {
+  string state_id = 1; string name = 2; string colour = 3; bool chat_eligible = 4;
+  bool email_eligible = 5; string destination = 6; int64 expected_version = 7;
+}
+message DeleteStateRequest { string state_id = 1; int64 expected_version = 2; }
+message UpdatePoliciesRequest {
+  int32 chat_limit = 1; int32 email_limit = 2; int32 idle_seconds = 3; int32 disconnect_seconds = 4;
+  string idle_state_id = 5; string disconnect_state_id = 6; int64 expected_version = 7;
+}
 message TicketRequest { string ticket_id = 1; string first_message_id = 2; string channel = 3; string customer_name = 4; string customer_email = 5; string subject = 6; string message = 7; }
 message ReplyRequest { string ticket_id = 1; string message_id = 2; string birb_id = 3; string body = 4; }
 message OfferRequest { string ticket_id = 1; string offer_id = 2; int64 expected_version = 3; }
 message CloseRequest { string ticket_id = 1; int64 expected_version = 2; }
 message RouteResult { int32 routed = 1; }
 message DomainEvent { string event_id = 1; string workspace_id = 2; string aggregate_id = 3; string type = 4; int64 version = 5; }
-service OfficeRpc { rpc GetOffice(Empty) returns (Snapshot); rpc RecruitBirb(RecruitRequest) returns (Birb); rpc ChangeState(StateRequest) returns (Birb); rpc SetLaptopConnection(LaptopConnectionRequest) returns (Birb); rpc SetAtDesk(DeskPresenceRequest) returns (Birb); }
+service OfficeRpc { rpc GetOffice(Empty) returns (Snapshot); rpc RecruitBirb(RecruitRequest) returns (Birb); rpc ChangeState(StateRequest) returns (Birb); rpc SetLaptopConnection(LaptopConnectionRequest) returns (Birb); rpc SetAtDesk(DeskPresenceRequest) returns (Birb);
+  rpc CreateState(CreateStateRequest) returns (StateDefinition);
+  rpc UpdateState(UpdateStateRequest) returns (StateDefinition);
+  rpc DeleteState(DeleteStateRequest) returns (OfficeSettings);
+  rpc UpdatePolicies(UpdatePoliciesRequest) returns (PolicySettings);
+}
 service TicketRpc { rpc CreateTicket(TicketRequest) returns (Ticket); rpc Reply(ReplyRequest) returns (Ticket); rpc AcceptOffer(OfferRequest) returns (Ticket); rpc Close(CloseRequest) returns (Ticket); }
 service RoutingRpc { rpc DrainPending(Empty) returns (RouteResult); }
