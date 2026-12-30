@@ -33,17 +33,17 @@ final class GatewayContractTest {
 
     @Test
     void createsTicketUsingCustomerSessionNotOfficeSession() throws Exception {
-        var ticket = Ticket.newBuilder().setId("ticket-1").setVersion(1).build();
+        var ticket = Ticket.newBuilder().setId("ticket-1").setVersion(1).setRetryPaused(true).build();
         var schema = schema("tinyceo.v1.TicketRpc/CreateTicket", CUSTOMER, ticket);
         var result = schema.execute(request("""
             mutation {
               createTicket(ticketId:"ticket-1", firstMessageId:"message-1", channel:"CHAT",
                 customerName:"Guest",customerEmail:"guest@example.test",subject:"Seeds",
-                message:"Help") { id version messages { id } }
+                message:"Help") { id version retryPaused messages { id } }
             }
             """, OFFICE, CUSTOMER));
         assertTrue(result.getErrors().isEmpty(), result.getErrors().toString());
-        assertEquals(Map.of("createTicket", Map.of("id", "ticket-1", "version", "1", "messages", List.of())), result.getData());
+        assertEquals(Map.of("createTicket", Map.of("id", "ticket-1", "version", "1", "retryPaused", true, "messages", List.of())), result.getData());
     }
 
     @Test

@@ -148,7 +148,7 @@ final class PlatformResolvers {
             Map.entry("routingPhase", t.getRoutingPhase()), Map.entry("subject", t.getSubject()),
             Map.entry("birbId", t.getBirbId()), Map.entry("offerId", t.getOfferId()),
             Map.entry("offeredBirbId", t.getOfferedBirbId()), Map.entry("version", Long.toString(t.getVersion())),
-            Map.entry("chatActive", t.getChatActive()), Map.entry("messages",
+            Map.entry("chatActive", t.getChatActive()), Map.entry("retryPaused", t.getRetryPaused()), Map.entry("messages",
                 t.getMessagesList().stream().map(m -> Map.of("id", m.getId(), "sender", m.getSender(), "body", m.getBody())).toList()));
     }
 }

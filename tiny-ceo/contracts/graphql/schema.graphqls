@@ -1,6 +1,6 @@
 type Birb { id: ID!, name: String!, species: String!, colour: String!, state: String!, connected: Boolean!, room: String!, x: Int!, y: Int!, version: String!, chatUsed: Int!, emailUsed: Int!, chatMax: Int!, emailMax: Int!, atDesk: Boolean!, idleDueAt: String!, disconnectDueAt: String! }
 type ChatMessage { id: ID!, sender: String!, body: String! }
-type Ticket { id: ID!, channel: String!, status: String!, routingPhase: String!, subject: String!, birbId: String!, offerId: String!, offeredBirbId: String!, version: String!, messages: [ChatMessage!]!, chatActive: Boolean! }
+type Ticket { id: ID!, channel: String!, status: String!, routingPhase: String!, subject: String!, birbId: String!, offerId: String!, offeredBirbId: String!, version: String!, messages: [ChatMessage!]!, chatActive: Boolean!, retryPaused: Boolean! }
 type Snapshot { birbs: [Birb!]!, tickets: [Ticket!]! }
 type Query { office: Snapshot! }
 type Mutation {
