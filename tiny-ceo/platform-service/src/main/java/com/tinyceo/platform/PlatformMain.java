@@ -27,6 +27,7 @@ public final class PlatformMain {
     private final boolean secureCookie;
     private final String publicOrigin;
     private final ExecutorService executor;
+    private CeoConfig ceoConfig;
 
     PlatformMain(Vertx vertx,Database db,boolean secureCookie,String publicOrigin,ExecutorService executor) {
         this.vertx=vertx;
@@ -46,6 +47,9 @@ public final class PlatformMain {
         String workerToken=env("WORKER_TOKEN");
         if (workerToken.length()<32) throw new IllegalArgumentException("WORKER_TOKEN must contain at least 32 characters");
         db.migrate();
+        GuestCleanup cleanup=GuestCleanup.configured(db);
+        CeoConfig ceo=CeoConfig.from(System.getenv(),secureCookie,publicOrigin);
+        CeoStore.revokeUnexpectedSubjects(db,ceo==null?null:ceo.subject());
 
         Vertx vertx=Vertx.vertx();
         ExecutorService executor=Executors.newVirtualThreadPerTaskExecutor();
@@ -60,6 +64,7 @@ public final class PlatformMain {
             int httpPort=port("HTTP_PORT",System.getenv().getOrDefault("PORT","8080"));
             PlatformMain platform=new PlatformMain(vertx,db,
                 secureCookie,publicOrigin,executor);
+            platform.ceoConfig=ceo;
             vertx.createHttpServer().requestHandler(platform.router())
                 .listen(httpPort).toCompletionStage().toCompletableFuture().join();
             Runtime.getRuntime().addShutdownHook(new Thread(()->{
@@ -67,6 +72,7 @@ public final class PlatformMain {
                 vertx.close();
                 executor.shutdown();
             }));
+            cleanup.start(vertx,executor);
             System.out.println("platform-service ready");
         } catch (RuntimeException e) {
             server.shutdownNow();
@@ -89,12 +95,30 @@ public final class PlatformMain {
                 String current=cookie(ctx.request(),OFFICE_COOKIE);
                 async(ctx,()->access.guest(current),session->sessionResponse(ctx,OFFICE_COOKIE,session));
             });
+        router.post("/api/v1/guest-sessions/reset").handler(this::unsafeRequest);
+        router.post("/api/v1/guest-sessions/reset").handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
+            String token=cookie(ctx.request(),OFFICE_COOKIE);
+            if(token==null){json(ctx,401,new JsonObject().put("error","Request rejected"));return;}
+            try {
+                JsonObject body=ctx.body().asJsonObject();
+                if(body==null || body.size()!=1 || !Boolean.TRUE.equals(body.getValue("confirm")))
+                    throw new IllegalArgumentException("Confirmation required");
+            } catch(RuntimeException malformed) {
+                json(ctx,400,new JsonObject().put("error","Reset confirmation required"));return;
+            }
+            async(ctx,()->access.resetGuest(token),session->{
+                ctx.response().headers().add("Set-Cookie",roleCookie(OFFICE_COOKIE,session.token(),SESSION_SECONDS));
+                ctx.response().headers().add("Set-Cookie",roleCookie(CUSTOMER_COOKIE,"",0));
+                json(ctx,200,new JsonObject().put("ok",true).put("workspaceId",session.actor().workspace().toString()));
+            });
+        });
         router.post("/api/v1/customer-sessions").handler(this::unsafeRequest);
         router.post("/api/v1/customer-sessions").handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
                 String office=cookie(ctx.request(),OFFICE_COOKIE),customer=cookie(ctx.request(),CUSTOMER_COOKIE);
                 async(ctx,()->access.customer(office,customer),session->sessionResponse(ctx,CUSTOMER_COOKIE,session));
             });
         new RestApi(database,this).install(router);
+        new CeoAuth(database,this,ceoConfig).install(router);
         router.route().failureHandler(ctx->json(ctx,ctx.statusCode()>0?ctx.statusCode():500,
             new JsonObject().put("error","Request failed")));
         router.route().handler(ctx->json(ctx,404,new JsonObject().put("error","Not found")));
@@ -105,7 +129,7 @@ public final class PlatformMain {
         HttpServerRequest req=ctx.request();
         String origin=req.getHeader("Origin"), contentType=req.getHeader("Content-Type");
         // Non-simple custom header forces cross-origin fetch to preflight, which this service does not allow.
-        // Also validate Origin when present; non-browser API clients may omit it.
+        // Secure HTTPS contexts require Origin; local HTTP CLI clients may omit it.
         if (!"1".equals(req.getHeader("X-Tiny-Request")) || !allowedOrigin(req,origin)
                 || contentType==null || !contentType.split(";")[0].strip().equalsIgnoreCase("application/json")) {
             json(ctx,403,new JsonObject().put("error","Same-origin JSON request required"));
@@ -140,9 +164,12 @@ public final class PlatformMain {
     }
 
     private void sessionResponse(RoutingContext ctx,String cookie,Session session) {
-        ctx.response().putHeader("Set-Cookie",cookie+"="+session.token()+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="
-            +SESSION_SECONDS+(secureCookie?"; Secure":""));
+        ctx.response().putHeader("Set-Cookie",roleCookie(cookie,session.token(),SESSION_SECONDS));
         json(ctx,200,new JsonObject().put("ok",true).put("workspaceId",session.actor().workspace().toString()));
+    }
+
+    private String roleCookie(String name,String value,int maxAge) {
+        return name+"="+value+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+maxAge+(secureCookie?"; Secure":"");
     }
 
     static String cookie(HttpServerRequest req,String name) {

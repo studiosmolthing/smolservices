@@ -20,7 +20,7 @@ npm run build
 
 ## Current scope
 
-Recruit, edit and remove birbs; change core/custom states; simulate laptop disconnect/reconnect and walking away/returning; view roster/capacity; create chat/email tickets, accept, reply, change Open/Pending status, convert enabled chats to email and close. Customers can follow up and explicitly end a chat according to the office policy. Office settings support custom availability states, destination selection, channel eligibility, team capacity and idle/disconnect timeout policies. Device appearance is stored locally. Advanced routing modes depend on later backend contracts. Virtual presence does not replace core availability; timeout policy changes are applied by the backend.
+Recruit, edit and remove birbs; change core/custom states; simulate laptop disconnect/reconnect and walking away/returning; view roster/capacity; create chat/email tickets, accept, reply, change Open/Pending status, convert enabled chats to email and close. Customers can follow up and explicitly end a chat according to the office policy. Office settings support custom availability states, destination selection, channel eligibility, team capacity and idle/disconnect timeout policies. Theme and accent are saved to the office through the versioned appearance API. Unsaved changes are previews only; the device caches the last preference for bootstrap/offline use, and the server wins on reconnection. Advanced routing modes depend on later backend contracts. Virtual presence does not replace core availability; timeout policy changes are applied by the backend.
 
 ## Office motion
 

@@ -13,7 +13,7 @@ This is a **private preview**. Rate limits and admission caps reduce abuse but d
 | Guest accounts | 50 active, 250 retained |
 | Sessions per guest account | 8 total, including expired rows |
 
-Compose exposes only the local ingress. Existing guest sessions can resume at capacity. Retained guest cap intentionally blocks new admissions once storage is full, until cleanup exists. The database-scoped admission lock is released by physical connection close after commit: if adopting connection pooling, explicitly release it **after** the transaction.
+Compose exposes only the local ingress. Existing guest sessions can resume at capacity. Retained guest cap intentionally blocks new admissions once storage is full, unless explicitly marked expired guest rows are safely collected by the opt-in cleanup. The database-scoped admission lock is released by physical connection close after commit: if adopting connection pooling, explicitly release it **after** the transaction.
 
 The ingress does not trust arbitrary forwarded-client-IP headers. Behind a TLS proxy, configure real-IP trust for that exact proxy or apply client-level limits at the edge. The inner limits still bound aggregate traffic. Access logging is disabled; do not log cookies, bodies, customer names, or ticket content.
 
@@ -25,16 +25,13 @@ The ingress does not trust arbitrary forwarded-client-IP headers. Behind a TLS p
 - Generate unique secrets; do not embed them in Git, images, URLs, logs, or browser code.
 - Add disk/CPU/memory/429/5xx alerts, resource limits and a stop switch; confirm hosting charges and DNS/TLS setup before exposing a port.
 - Do not enter real names, emails, credentials or sensitive content in the demo.
-- Public deployment still requires the cleanup and bounded offer-retry work below.
+- Public deployment still requires real safety tests, outbox retention and the hosting decision below.
 
-## Safe guest cleanup (not implemented)
+## Guest cleanup and offer retries
 
-1. Re-read all current FK constraints and CDC contracts after feature migrations. Cleanup only expired **PUBLIC** accounts; never select CEO or non-expiring accounts.
-2. Select bounded batches (e.g. 5 accounts) using an expiry index; lock and recheck account type/expiry. Lock its owned workspaces, mark retired and revoke sessions. Clear active workspace pointer in the same transaction. Normal guest mutations must reject retired workspaces; routing must skip them.
-3. For each workspace, verify ownership and clear `tickets.active_offer_id`. Delete scoped messages, offers, tickets; routing cursors, channel capacities, birb sessions and work spots; birbs, policies, appearance, destinations, rooms, then states. Recheck ordering after schema changes. Remove the account's sessions before deleting workspace rows and finally the account. Do not use global deletes or disable FK checks.
-4. Outbox retention needs its own safety gate: once CDC is enabled, purge only events confirmed delivered/obsolete under the retention policy. Ensure no downstream replay resurrects deleted demo data.
-5. Use small transactions, retry deadlocks, report bounded progress and stop on unexpected ownership/FK errors. Test with disposable data: active guest + expired guest + CEO sentinels; stale-token replay, concurrent routing and session issuance; repeated cleanup and interrupted cleanup; preserved active/CEO rows.
-6. Prevent infinite offer cycling while nobody is connected: bound retry attempts, add cooldown and require an explicit eligible-presence change to resume. Test idle offer growth. Until this and cleanup pass, **do not publish**.
+- [Expired synthetic guest cleanup](guest-expiry-cleanup.md): opt-in, 48-hour post-expiry grace by default, marker/type/ownership checks, bounded batches; never deletes undelivered outbox rows.
+- [Bounded offer retries](offer-retry.md): three attempts per genuine eligibility epoch; missed offers back off and remain queued, never silently closed.
+- Run real MySQL and full-stack tests for both changes before public exposure. Outbox acknowledgement-based retention and disk guard remain required.
 
 ## Checks
 

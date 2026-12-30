@@ -5,7 +5,7 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 
-import static com.tinyceo.platform.Access.lockWorkspace;
+import static com.tinyceo.platform.Access.lockLiveWorkspace;
 import static com.tinyceo.platform.Database.*;
 import static com.tinyceo.platform.Domain.*;
 
@@ -38,7 +38,7 @@ final class RoutingStore {
         int result = 0;
         for (UUID workspace : workspaces) {
             result += db.tx(c -> {
-                lockWorkspace(c,workspace);
+                if(!lockLiveWorkspace(c,workspace))return 0; // stale selection after expiry/reset
                 // Inactive chats are removed before regular offer expiry can requeue them.
                 tickets.expireInactiveChats(c,workspace);
                 presence.processDue(c,workspace);

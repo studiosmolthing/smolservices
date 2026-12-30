@@ -39,11 +39,44 @@ final class Access {
 
             limits.reserveGuest(c);
             UUID account = UUID.randomUUID(), workspace = UUID.randomUUID();
-            execute(c, "INSERT INTO accounts(account_id,type,expires_at) VALUES (?, 'PUBLIC', DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 DAY))", account);
+            execute(c, "INSERT INTO accounts(account_id,type,is_demo_guest,expires_at) VALUES (?, 'PUBLIC', TRUE, DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 DAY))", account);
             execute(c, "INSERT INTO workspaces(workspace_id,account_id,generation) VALUES (?,?,1)", workspace, account);
             execute(c, "UPDATE accounts SET active_workspace_id=? WHERE account_id=?", workspace, account);
             seed(c, workspace);
             return new Session(issue(c, account, workspace, OFFICE), new Actor(account, workspace));
+        });
+    }
+
+    /** One reset per synthetic Public account; keep the old workspace retired for retention cleanup. */
+    Session resetGuest(String token) {
+        return db.tx(c->{
+            Actor before=require(c,token,OFFICE);
+            // Lock account first, matching customer-session issuance and guest cleanup.
+            Boolean eligible=one(c,"""
+                SELECT type='PUBLIC' AND is_demo_guest AND google_sub IS NULL
+                FROM accounts WHERE account_id=? FOR UPDATE
+                """,r->r.getBoolean(1),before.account());
+            if(!Boolean.TRUE.equals(eligible))
+                throw Status.PERMISSION_DENIED.withDescription("Only demo guests can reset").asRuntimeException();
+            if(!before.equals(lookup(c,token,OFFICE)))
+                throw Status.UNAUTHENTICATED.withDescription("Session expired or missing").asRuntimeException();
+            lockWorkspace(c,before.workspace());
+            long generation=one(c,"SELECT generation FROM workspaces WHERE workspace_id=?",
+                r->r.getLong(1),before.workspace());
+            long workspaces=one(c,"SELECT COUNT(*) FROM workspaces WHERE account_id=?",r->r.getLong(1),before.account());
+            long sessions=one(c,"SELECT COUNT(*) FROM sessions WHERE account_id=?",r->r.getLong(1),before.account());
+            // Reserve both new office and customer roles without weakening the lifetime session ceiling.
+            if(generation!=1 || workspaces>=2 || sessions>limits.sessionsPerAccount()-2)
+                throw Status.RESOURCE_EXHAUSTED.withDescription("Demo reset limit reached").asRuntimeException();
+            UUID fresh=UUID.randomUUID();
+            execute(c,"UPDATE workspaces SET retired_at=UTC_TIMESTAMP(3) WHERE workspace_id=?",before.workspace());
+            execute(c,"UPDATE sessions SET revoked_at=UTC_TIMESTAMP(3) WHERE account_id=? AND workspace_id=? AND revoked_at IS NULL",
+                before.account(),before.workspace());
+            execute(c,"INSERT INTO workspaces(workspace_id,account_id,generation,replaces_workspace_id) VALUES (?,?,?,?)",
+                fresh,before.account(),generation+1,before.workspace());
+            seed(c,fresh);
+            execute(c,"UPDATE accounts SET active_workspace_id=? WHERE account_id=?",fresh,before.account());
+            return new Session(issue(c,before.account(),fresh,OFFICE),new Actor(before.account(),fresh));
         });
     }
 
@@ -79,13 +112,25 @@ final class Access {
     }
 
     static void lockWorkspace(Connection c, UUID workspace) throws SQLException {
-        UUID found = one(c, """
-             SELECT workspace_id FROM workspaces WHERE workspace_id=? AND retired_at IS NULL FOR UPDATE
-             """, r -> uuid(r,"workspace_id"), workspace);
-        if (found == null) throw Status.NOT_FOUND.withDescription("Workspace unavailable").asRuntimeException();
+        if (!lockLiveWorkspace(c,workspace))
+            throw Status.NOT_FOUND.withDescription("Workspace unavailable").asRuntimeException();
     }
 
-    private static String issue(Connection c, UUID account, UUID workspace, String scope) throws SQLException {
+    /** Revalidate a preselected workspace under its write lock; cleanup/reset can race selection. */
+    static boolean lockLiveWorkspace(Connection c,UUID workspace) throws SQLException {
+        UUID found=one(c,"""
+            SELECT workspace_id FROM workspaces WHERE workspace_id=? AND retired_at IS NULL FOR UPDATE
+            """,r->uuid(r,"workspace_id"),workspace);
+        if(found==null)return false;
+        Integer live=one(c,"""
+            SELECT 1 FROM workspaces w JOIN accounts a ON a.account_id=w.account_id
+            WHERE w.workspace_id=? AND a.active_workspace_id=w.workspace_id AND w.retired_at IS NULL
+            AND (a.expires_at IS NULL OR a.expires_at>UTC_TIMESTAMP(3))
+            """,r->r.getInt(1),workspace);
+        return live!=null;
+    }
+
+    static String issue(Connection c, UUID account, UUID workspace, String scope) throws SQLException {
         byte[] entropy = new byte[32];
         RANDOM.nextBytes(entropy);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
@@ -113,7 +158,7 @@ final class Access {
             throw Status.ALREADY_EXISTS.withDescription("Request ID already has different content").asRuntimeException();
     }
 
-    private static void seed(Connection c, UUID workspace) throws SQLException {
+    static void seed(Connection c, UUID workspace) throws SQLException {
         UUID offline = UUID.randomUUID();
         execute(c, """
             INSERT INTO states(workspace_id,state_id,name,colour,action_key,destination_kind,is_core,chat_eligible,email_eligible)

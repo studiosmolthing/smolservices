@@ -1,42 +1,72 @@
-import { useEffect, useState } from 'react';
+import { useCallback,useEffect,useState } from 'react';
 import {createRoot} from 'react-dom/client';
 import {OfficeMap,roomKey} from './OfficeMap';
 import {RecruitDialog,StateButtons} from './Dialogs';
 import {AskBirb,InboxDialog} from './TicketDialogs';
 import {BirbProfileDialog} from './BirbProfileDialog';
 import {Sprite} from './Sprite';
+import {CeoControls} from './CeoControls';
 import {PresenceControls} from './PresenceControls';
-import {SettingsDialog,type Theme} from './SettingsDialog';
+import {SettingsDialog} from './SettingsDialog';
+import {api} from './api';
+import {THEME_COLORS,appearancePalette,appearanceRequest,displayedAppearance,fromAppearance,readLocalAppearance,writeLocalAppearance,type AppearancePreference} from './appearance-model';
 import {StateBadge} from './StateBadge';
 import {titleCase} from './model';
 import {useOffice} from './useOffice';
 import './style.css';
-const initialTheme=():Theme=>{try{const t=localStorage.getItem('tiny-ceo-theme');return t==='dark'||t==='bright'?t:'light';}catch{return 'light';}};
+const storage=()=>{try{return window.localStorage;}catch{return undefined;}};
 function App() {
   const {snapshot,connection,error,busy,mutate,reconnect,clearError}=useOffice();
-  const [theme,setTheme]=useState<Theme>(initialTheme),[room,setRoom]=useState('hq');
+  const [appearanceFallback,setAppearanceFallback]=useState(()=>readLocalAppearance(storage()));
+  const [appearancePreview,setAppearancePreview]=useState<AppearancePreference>();
+  const [room,setRoom]=useState('hq');
+  const [ceoMode,setCeoMode]=useState(false);
   const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null),[recruitmentId,setRecruitmentId]=useState<string>();
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
   const alerts=new Set(tickets.filter(t=>t.status!=='CLOSED' && t.routingPhase==='OFFERED').map(t=>t.offeredBirbId).filter(Boolean));
   const disabled=connection!=='ready';
+  const serverAppearance=snapshot?.settings?.appearance;
+  const appearanceWritable=!disabled&&Boolean(serverAppearance);
+  const appearance=displayedAppearance(appearancePreview,serverAppearance,appearanceFallback,appearanceWritable);
+  const theme=appearance.theme;
+  const rememberAppearance=useCallback((value:AppearancePreference)=>{
+    setAppearanceFallback(value);writeLocalAppearance(storage(),value);
+  },[]);
   const waiting=tickets.filter(t=>t.routingPhase==='QUEUED'&&t.status!=='CLOSED').length;
   const roomNames:Record<string,string>={hq:'Headquarters',annex:'Annex',studio:'Studio'};
   const rooms=['hq',...Array.from(new Set(birbs.map(b=>roomKey(b.room)).filter(r=>r!=='hq')))];
   const selectedBird=birbs.find(b=>b.id===inbox);
   const managedBird=birbs.find(b=>b.id===manageId);
   useEffect(()=>{
-    document.documentElement.dataset.theme=theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='dark'?'#1a2d3c':'#34495e');
-    try{localStorage.setItem('tiny-ceo-theme',theme);}catch{}
-  },[theme]);
+    if(appearanceWritable&&serverAppearance)rememberAppearance(fromAppearance(serverAppearance));
+  },[appearanceWritable,serverAppearance?.version,serverAppearance?.theme,serverAppearance?.accentColor,rememberAppearance]);
+  useEffect(()=>{
+    const palette=appearancePalette(appearance),element=document.documentElement;
+    element.dataset.theme=theme;
+    element.style.setProperty('--primary',palette.primary);
+    element.style.setProperty('--hover',palette.hover);
+    element.style.setProperty('--selection',palette.selection);
+    element.style.setProperty('--accent-outline',palette.outline);
+    element.style.setProperty('--primary-foreground',palette.primaryForeground);
+    element.style.setProperty('--hover-foreground',palette.hoverForeground);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content',THEME_COLORS[theme].head);
+  },[theme,appearance.accentColor]);
+  async function switchTheme(){
+    const next={...appearance,theme:theme==='dark'?'light' as const:'dark' as const};
+    setAppearancePreview(undefined);
+    if(appearanceWritable&&serverAppearance){
+      const saved=await mutate(()=>api.updateAppearance(appearanceRequest(next,serverAppearance.version)));
+      if(saved)rememberAppearance(fromAppearance(saved));
+    }else rememberAppearance(next);
+  }
   useEffect(()=>{if(!rooms.includes(room))setRoom('hq');},[room,rooms.join(',')]);
   return <>
     <header className="topbar">
       <div className="brand"><Sprite species="cockatiel" colour="lutino" size={39}/><div><h1>Tiny CEO</h1><small>by Dubiluco</small></div></div>
-      <div className="nav-actions"><button onClick={()=>setInbox('all')}><span>✉</span> Inbox {alerts.size>0&&<b className="count">{alerts.size}</b>}</button><button onClick={()=>setSettings(true)}><span>⚙</span> Settings</button><button aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} onClick={()=>setTheme(theme==='dark'?'light':'dark')} title="Switch theme">{theme==='dark'?'☀':'☾'}</button></div>
+      <div className="nav-actions"><CeoControls dark={theme==='dark'} connection={connection} onRoleChange={setCeoMode}/><button onClick={()=>setInbox('all')}><span>✉</span> Inbox {alerts.size>0&&<b className="count">{alerts.size}</b>}</button><button onClick={()=>setSettings(true)}><span>⚙</span> Settings</button><button aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} disabled={busy} onClick={()=>void switchTheme()} title={appearanceWritable?'Switch office theme':'Switch theme on this device only'}>{theme==='dark'?'☀':'☾'}</button></div>
     </header>
     <main className="main">
-      <div className="office-title"><div><div className="eyebrow">Demo office · Your own tiny office</div><h2>Good day, CEO!</h2><p>Little birbs. Big responsibilities. Very important coffee breaks.</p></div><button className="primary recruit" disabled={disabled||busy} onClick={()=>setRecruit(true)}>✦ Recruit birb</button></div>
+      <div className="office-title"><div><div className="eyebrow">{ceoMode?'CEO office · Owner account':'Demo office · Your own tiny office'}</div><h2>Good day, CEO!</h2><p>Little birbs. Big responsibilities. Very important coffee breaks.</p></div><button className="primary recruit" disabled={disabled||busy} onClick={()=>setRecruit(true)}>✦ Recruit birb</button></div>
       <div className={`connection ${connection}`} role="status"><span className="dot"/>{connection==='ready'?'Office connected':connection==='connecting'?'Connecting to the office…':'Backend disconnected · The office cannot make changes while offline'}{connection==='offline'&&<button className="secondary" onClick={reconnect}>Reconnect</button>}</div>
       {error&&<div className="error" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={clearError}>×</button></div>}
       <div className="workspace">
@@ -65,7 +95,7 @@ function App() {
     {recruit&&<RecruitDialog onClose={()=>setRecruit(false)} onDone={b=>{setRoom(roomKey(b.room));setRecruitmentId(b.id);setRecruit(false);}} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} availableStates={availableStates} policy={snapshot?.settings.policies} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {managedBird&&<BirbProfileDialog key={managedBird.id} birb={managedBird} onClose={()=>setManageId(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
-    {settings&&<SettingsDialog settings={snapshot?.settings} theme={theme} onTheme={setTheme} onClose={()=>setSettings(false)} error={error} mutate={mutate} busy={busy} disabled={disabled}/>}
+    {settings&&<SettingsDialog settings={snapshot?.settings} appearanceFallback={appearanceFallback} onAppearancePreview={setAppearancePreview} onAppearanceRemember={rememberAppearance} onClose={()=>setSettings(false)} error={error} mutate={mutate} busy={busy} disabled={disabled}/>}
   </>;
 }
 const root=document.getElementById('root');
