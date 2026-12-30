@@ -30,7 +30,8 @@ with sync_playwright() as p:
   {'id':'core-offline','name':'OFFLINE','colour':'#76818A','core':True,'chatEligible':False,'emailEligible':False,'destination':'SOFA','version':'1'},
  ]
  policies={'chatLimit':5,'emailLimit':5,'idleSeconds':600,'disconnectSeconds':30,'idleStateId':'core-away','disconnectStateId':'core-offline','convertEnabled':False,'endChatMode':'CLOSE','version':'1'}
- settings={'states':states,'policies':policies}
+ appearance={'theme':'LIGHT','accentColor':'#526F87','version':'1'}
+ settings={'states':states,'policies':policies,'appearance':appearance}
  page=browser.new_page(viewport={'width':1440,'height':1000},service_workers='block')
  errors=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
@@ -93,6 +94,10 @@ with sync_playwright() as p:
    for birb in birbs:
     if birb['state']==state['name']:birb.update(state='OFFLINE',version=str(int(birb['version'])+1))
    states.remove(state);key='deleteState';data=settings
+  elif 'updateAppearance(' in q:
+   seen.append('updateAppearance');assert v['version']==appearance['version']
+   appearance.update(theme=v['theme'],accentColor=v['accentColor'].upper());bump(appearance)
+   key='updateAppearance';data=appearance
   elif 'updatePolicies(' in q:
    seen.append('updatePolicies');assert v['version']==policies['version']
    policies.update(v);policies['version']=str(int(policies['version'])+1)

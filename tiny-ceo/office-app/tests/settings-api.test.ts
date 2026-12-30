@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {api,type StateDefinition,type StateInput,type PolicySettings} from '../src/api.ts';
 const draft:StateInput={id:'custom-id',name:'Sleeping',colour:'#5079A0',chatEligible:false,emailEligible:true,destination:'SOFA'};
 const state:StateDefinition={...draft,name:'SLEEPING',core:false,version:'1'};
+const appearance={theme:'LIGHT',accentColor:'#526F87',version:'1'};
 const policies:PolicySettings={chatLimit:3,emailLimit:5,idleSeconds:60,disconnectSeconds:0,idleStateId:'custom-id',disconnectStateId:'',convertEnabled:false,endChatMode:'CLOSE',version:'7'};
 test('create and update custom state use exact GraphQL fields and server canonical name',async t=>{
   let operation='createState';
@@ -18,7 +19,7 @@ test('create and update custom state use exact GraphQL fields and server canonic
   assert.equal((await api.updateState({...draft,version:'1'})).version,'2');
 });
 test('deletion asks for actual current settings rather than locally fabricating fallback',async t=>{
-  const returned={states:[],policies:{...policies,idleStateId:'offline-id',version:'8'}};
+  const returned={states:[],policies:{...policies,idleStateId:'offline-id',version:'8'},appearance};
   t.mock.method(globalThis,'fetch',async(_path:string,request:RequestInit)=>{
     const body=JSON.parse(request.body as string);
     assert.match(body.query,/deleteState\(stateId:\$stateId,version:\$version\)/);
@@ -38,7 +39,7 @@ test('policy updates send numeric capacities and timeout values, including zero'
   assert.equal((await api.updatePolicies(policies)).version,'8');
 });
 test('snapshot reads real state definitions and policy settings',async t=>{
-  const returned={birbs:[],tickets:[],settings:{states:[state],policies}};
+  const returned={birbs:[],tickets:[],settings:{states:[state],policies,appearance}};
   t.mock.method(globalThis,'fetch',async(_path:string,request:RequestInit)=>{
     const body=JSON.parse(request.body as string);assert.match(body.query,/settings \{ states \{ id name colour core chatEligible emailEligible destination version \}/);
     return Response.json({data:{office:returned}});
