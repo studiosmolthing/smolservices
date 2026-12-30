@@ -1,36 +1,60 @@
 # Tiny CEO
 
-A tiny pixel-art office where birbs answer customer tickets.
+A tiny office where birbs work 9 to 5, handle difficult customers and take very important coffee breaks.
 
 ## Play the private preview
 
-Requirements: Docker with Compose (or GitHub Codespaces). From this repository:
+**GitHub Codespaces** (no local Docker installation needed):
+
+1. [Create a Codespace](https://codespaces.new/studiosmolthing/smolservices?quickstart=1) or [resume one](https://github.com/codespaces).
+2. In the terminal, run `bash tiny-ceo/run-local.sh` and wait for the containers to start.
+3. Open the printed HTTPS URL or port **8080** in the Ports tab. Keep visibility **Private**.
+4. After the Codespace stops, resume it and run the command again.
+
+If the editor starts in recovery mode, use `Codespaces: Rebuild Container` (not a full rebuild), then try again. Codespaces is a temporary private preview, not permanent public hosting.
+
+**Local** (Docker with Compose):
 
 ```sh
 cd tiny-ceo
-./run-local.sh
+bash run-local.sh
 ```
 
-Open http://localhost:8080. In Codespaces, forward port 8080 privately and open the forwarded HTTPS link. A stopped Codespace must be resumed; this is not persistent hosting.
+Open http://localhost:8080 when ready. Check startup with `curl -fsS http://localhost:8080/health/ready`.
 
-1. Recruit Lulu and set her **Online**.
-2. Open **Ask a birb**, create a chat or email using a fictional `.test` email.
-3. Open the Inbox, accept Lulu's ticket, reply and close.
-4. Watch reserved capacity release and queued work route again.
+## Try it
 
-## Services
+- Recruit a birb, set them **Online**, change their profile and watch them walk to a desk. Tap props for a little fun.
+- Open **Ask a birb**, create a chat or email using a fictional `.test` email, then accept, reply and close the ticket in the Inbox.
+- Try custom states, laptop disconnect, idle timeouts, capacity, chat-to-email conversion and the light/dark theme. Reset the guest office only when you want a fresh one.
+- On mobile, install the PWA from your browser. Its static shell can work offline; server changes require connectivity.
+
+![Tiny CEO office with an online birb](docs/office-screenshot.webp)
+
+## How it works
 
 | Service | Role |
 | --- | --- |
 | office-app | React/Phaser, responsive office, installable PWA |
 | graphql-service | GraphQL gateway to private gRPC |
 | platform-service | Java/Vert.x, state, tickets, routing and MySQL transactions |
-| event-worker | Durable routing and expired-offer polling via gRPC |
+| event-worker | Durable routing, timers and expired-offer polling via gRPC |
 | mysql | Liquibase-managed database |
 
-The browser caches static assets only. Writes require the running backend. The current preview is isolated per automatic guest session. No real customer data or email delivery.
+The default preview uses MySQL-backed routing, polling for live updates and isolated guest sessions. The optional CDC stack supports WebSocket updates. No real customer data or email delivery. Optional CEO sign-in needs a configured Google OAuth client; real provider sign-in still needs verification.
 
-## Verify
+## Explore locally
+
+These optional experiments use local Docker, not the Codespaces preview:
+
+- Kafka + Debezium CDC: `bash run-cdc.sh`. See [live office updates](docs/realtime.md).
+- [REST API](contracts/openapi/README.md): OpenAPI contract and curl walkthrough.
+- [Private Prometheus metrics](docs/metrics.md): aggregate health, traffic and latency.
+- [Local Kubernetes](infra/kubernetes/README.md): manifests validated by API-server dry-run; real deployment remains separate.
+
+## Verify locally
+
+For local Compose only: install Python 3 and Node/npm, then run from `tiny-ceo` with the base stack running on disposable demo data:
 
 ```sh
 python3 tests/e2e/smoke.py
@@ -40,12 +64,8 @@ npx playwright install chromium
 npm test
 ```
 
-Java contract/unit/real-MySQL tests and UI unit/build tests run in GitHub Actions. The Compose integration workflow exercises the real stack on desktop and mobile and keeps screenshots/test reports.
+[GitHub Actions](https://github.com/studiosmolthing/smolservices/actions) runs Java and MySQL tests, frontend build/tests, real desktop/mobile browser journeys and opt-in CDC/metrics checks.
 
-## Next phases
+## Hosting
 
-- Kafka + Debezium CDC, richer presence/timeout and settings, customer replies and channel conversion.
-- CEO login/read-only view, guest cleanup and abuse controls.
-- Public API and hosting, monitoring, scalable Kubernetes configuration.
-
-This is the first vertical slice, not the entire RFC. It is not yet a public deployment.
+Keep the preview private until the [public demo safety requirements](docs/public-demo-safety.md) are met, including isolated synthetic data, secure hosting, outbox retention and disk guards. Public hosting and real Google OAuth login still require separate setup and verification.
