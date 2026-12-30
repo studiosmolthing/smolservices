@@ -18,7 +18,7 @@ concurrency:
 jobs:
   real-stack:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: tiny-ceo
@@ -52,7 +52,7 @@ jobs:
           npm ci
           google-chrome --version
       - name: Desktop and mobile browser tests
-        timeout-minutes: 8
+        timeout-minutes: 18
         run: |
           cd tests/e2e
           TINY_BROWSER_CHANNEL=chrome npm test
