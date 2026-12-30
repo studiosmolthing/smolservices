@@ -23,17 +23,21 @@ final class Access {
     static final int SESSION_SECONDS = 86_400;
     private static final SecureRandom RANDOM = new SecureRandom();
     private final Database db;
+    private final GuestLimits limits;
 
     record Actor(UUID account, UUID workspace) { }
     record Session(String token, Actor actor) { }
 
-    Access(Database db) { this.db = db; }
+    Access(Database db) { this(db, GuestLimits.configured()); }
+
+    Access(Database db, GuestLimits limits) { this.db = db; this.limits = limits; }
 
     Session guest(String current) {
         return db.tx(c -> {
             Actor existing = lookup(c, current, OFFICE);
             if (existing != null) return new Session(current, existing);
 
+            limits.reserveGuest(c);
             UUID account = UUID.randomUUID(), workspace = UUID.randomUUID();
             execute(c, "INSERT INTO accounts(account_id,type,expires_at) VALUES (?, 'PUBLIC', DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 DAY))", account);
             execute(c, "INSERT INTO workspaces(workspace_id,account_id,generation) VALUES (?,?,1)", workspace, account);
@@ -48,6 +52,10 @@ final class Access {
             Actor office = require(c, officeToken, OFFICE);
             Actor customer = lookup(c, current, CUSTOMER);
             if (office.equals(customer)) return new Session(current, office);
+            limits.reserveSession(c, office.account());
+            // Revalidate after obtaining the account lock: expiry/reset must not mint new sessions.
+            if (!office.equals(lookup(c, officeToken, OFFICE)))
+                throw Status.UNAUTHENTICATED.withDescription("Session expired or missing").asRuntimeException();
             return new Session(issue(c, office.account(), office.workspace(), CUSTOMER), office);
         });
     }

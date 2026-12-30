@@ -22,6 +22,7 @@ async function post(path: string, body: unknown, signal?: AbortSignal) {
     headers: { 'Content-Type': 'application/json', 'X-Tiny-Request': '1' },
     body: JSON.stringify(body), signal
   });
+  if (response.status === 429) throw new Error('The office is busy. Please wait a moment and try again.');
   if (!response.ok) throw new Error(`Office service unavailable (HTTP ${response.status}). Please try again.`);
   return response;
 }

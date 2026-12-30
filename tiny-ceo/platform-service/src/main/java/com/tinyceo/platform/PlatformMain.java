@@ -38,6 +38,10 @@ public final class PlatformMain {
     }
 
     public static void main(String[] args) throws Exception {
+        boolean secureCookie=Boolean.parseBoolean(System.getenv().getOrDefault("COOKIE_SECURE","true"));
+        String publicOrigin=System.getenv("PUBLIC_ORIGIN");
+        requirePublicTls(Boolean.parseBoolean(System.getenv().getOrDefault("PUBLIC_DEMO","false")),
+            secureCookie,publicOrigin);
         Database db=new Database(env("DB_URL"),env("DB_USER"),env("DB_PASSWORD"));
         String workerToken=env("WORKER_TOKEN");
         if (workerToken.length()<32) throw new IllegalArgumentException("WORKER_TOKEN must contain at least 32 characters");
@@ -55,8 +59,7 @@ public final class PlatformMain {
         try {
             int httpPort=port("HTTP_PORT",System.getenv().getOrDefault("PORT","8080"));
             PlatformMain platform=new PlatformMain(vertx,db,
-                Boolean.parseBoolean(System.getenv().getOrDefault("COOKIE_SECURE","true")),
-                System.getenv("PUBLIC_ORIGIN"),executor);
+                secureCookie,publicOrigin,executor);
             vertx.createHttpServer().requestHandler(platform.router())
                 .listen(httpPort).toCompletionStage().toCompletableFuture().join();
             Runtime.getRuntime().addShutdownHook(new Thread(()->{
@@ -110,8 +113,20 @@ public final class PlatformMain {
         ctx.next();
     }
 
+    static void requirePublicTls(boolean publicDemo, boolean secureCookie, String publicOrigin) {
+        if (!publicDemo) return;
+        try {
+            URI uri=URI.create(publicOrigin==null?"":publicOrigin);
+            if (secureCookie && "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost()!=null
+                    && uri.getRawPath().isEmpty() && uri.getUserInfo()==null
+                    && uri.getRawQuery()==null && uri.getRawFragment()==null) return;
+        } catch (IllegalArgumentException ignored) { }
+        throw new IllegalStateException("Public demo requires COOKIE_SECURE=true and an exact HTTPS PUBLIC_ORIGIN");
+    }
+
     private boolean allowedOrigin(HttpServerRequest req,String origin) {
-        if (origin==null) return true;
+        // Public HTTPS mode also rejects missing origins. Local HTTP preview permits CLI clients.
+        if (origin==null) return !secureCookie;
         if (publicOrigin!=null && !publicOrigin.isBlank()) return publicOrigin.equals(origin);
         try {
             URI parsed=URI.create(origin);

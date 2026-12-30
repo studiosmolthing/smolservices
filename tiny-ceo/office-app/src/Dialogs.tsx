@@ -99,7 +99,7 @@ export function AskBirb({tickets,onClose,mutate,busy,disabled,error}:{tickets:Ti
       <label>Demo email<input type="email" required maxLength={120} value={email} onChange={e=>setEmail(e.target.value)} pattern="[^@\s]+@[^@\s]+\.test" title="Use a fictional email ending in .test."/></label>
       <label>Subject<input required maxLength={120} value={subject} onChange={e=>setSubject(e.target.value)} placeholder="Seed questions"/></label>
       <label>Message<textarea rows={3} required maxLength={1500} value={message} onChange={e=>setMessage(e.target.value)} placeholder="Hi birb!"/></label>
-      <small className="muted">Demo only. Use fictional names and .test email addresses. No real email is sent.</small>
+      <small className="muted">Demo only. Use fictional names and .test email addresses. Do not enter real personal details, passwords, or sensitive messages. No real email is sent.</small>
       <button className="primary full-width" disabled={busy||disabled||!name.trim()||!subject.trim()||!message.trim()}>{busy?'Sending…':channel==='CHAT'?'Start chat':'Send ticket'}</button>
     </form>}
   </section>;
