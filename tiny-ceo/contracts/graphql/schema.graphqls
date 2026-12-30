@@ -7,7 +7,7 @@ type AppearanceSettings { theme: String!, accentColor: String!, version: String!
 type OfficeSettings { states: [StateDefinition!]!, policies: PolicySettings!, appearance: AppearanceSettings! }
 type Snapshot { birbs: [Birb!]!, tickets: [Ticket!]!, settings: OfficeSettings! }
 type BirbRemoval { id: ID!, version: String! }
-type Query { office: Snapshot! }
+type Query { office: Snapshot!, customerTicket(ticketId: ID!): Ticket }
 type Mutation {
  recruitBirb(birbId: ID!, name: String!, species: String!, colour: String!): Birb!
  editBirb(birbId: ID!, name: String!, species: String!, colour: String!, version: String!): Birb!

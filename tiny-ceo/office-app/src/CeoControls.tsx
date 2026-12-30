@@ -4,6 +4,7 @@ import {Modal} from './Dialogs';
 import {OfficeMap,roomKey} from './OfficeMap';
 import {Sprite} from './Sprite';
 import {titleCase} from './model';
+import {clearTicketHint} from './customer-recovery';
 
 const roomNames:Record<string,string>={hq:'Headquarters',annex:'Annex',studio:'Studio'};
 const nothing=()=>{};
@@ -36,12 +37,12 @@ export function CeoControls({dark,connection,onRoleChange}:{dark:boolean;connect
       const result=await ceoApi.start();
       const target=googleAuthorizationUrl(result.authorizationUrl);
       if(!target) throw new Error('Invalid sign-in URL.');
-      window.location.assign(target);
+      clearTicketHint();window.location.assign(target);
     }catch{setError('CEO sign-in is unavailable. Try again.');setBusy(false);}
   }
   async function signOut(){
     setBusy(true);setError('');
-    try{await ceoApi.logout();window.location.replace('/');}
+    try{await ceoApi.logout();clearTicketHint();window.location.replace('/');}
     catch{setError('Could not sign out. Try again.');setBusy(false);}
   }
   async function viewOffice(){

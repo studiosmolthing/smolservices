@@ -11,8 +11,10 @@ import java.util.function.Supplier;
 /** gRPC exposes business operations only to the internal gateway and worker. */
 final class GrpcServices implements ServerInterceptor {
     private static final Metadata.Key<String> SESSION_HEADER = Metadata.Key.of("x-tiny-session",Metadata.ASCII_STRING_MARSHALLER);
+    private static final Metadata.Key<String> OFFICE_SESSION_HEADER = Metadata.Key.of("x-tiny-office-session",Metadata.ASCII_STRING_MARSHALLER);
     private static final Metadata.Key<String> WORKER_HEADER = Metadata.Key.of("x-tiny-worker",Metadata.ASCII_STRING_MARSHALLER);
     private static final Context.Key<String> SESSION = Context.key("session");
+    private static final Context.Key<String> OFFICE_SESSION = Context.key("office-session");
     private static final Context.Key<String> WORKER = Context.key("worker");
     private final Database db;
     private final OfficeStore office;
@@ -35,6 +37,7 @@ final class GrpcServices implements ServerInterceptor {
     @Override public <ReqT,RespT> ServerCall.Listener<ReqT> interceptCall(ServerCall<ReqT,RespT> call,
             Metadata headers, ServerCallHandler<ReqT,RespT> next) {
         Context context=Context.current().withValue(SESSION,java.util.Objects.toString(headers.get(SESSION_HEADER),""))
+            .withValue(OFFICE_SESSION,java.util.Objects.toString(headers.get(OFFICE_SESSION_HEADER),""))
             .withValue(WORKER,java.util.Objects.toString(headers.get(WORKER_HEADER),""));
         return Contexts.interceptCall(context,call,headers,next);
     }
@@ -97,6 +100,9 @@ final class GrpcServices implements ServerInterceptor {
             }
             @Override public void close(CloseRequest r,StreamObserver<Ticket> response) {
                 respond(response,()->tickets.close(SESSION.get(),r));
+            }
+            @Override public void getCustomerTicket(CustomerTicketRequest r,StreamObserver<CustomerTicketResult> response) {
+                respond(response,()->tickets.getCustomerTicket(SESSION.get(),OFFICE_SESSION.get(),r));
             }
             @Override public void customerReply(CustomerReplyRequest r,StreamObserver<Ticket> response) {
                 respond(response,()->tickets.customerReply(SESSION.get(),r));

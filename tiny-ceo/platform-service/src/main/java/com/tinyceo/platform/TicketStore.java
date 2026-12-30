@@ -297,10 +297,30 @@ final class TicketStore {
         }
     }
 
+    /** Read only a customer-owned ticket in the currently authenticated office. */
+    CustomerTicketResult getCustomerTicket(String session,String officeSession,CustomerTicketRequest request) {
+        UUID id=parseId(request.getTicketId());
+        return db.tx(c->{
+            Actor customer=require(c,session,CUSTOMER),office=require(c,officeSession,OFFICE);
+            if(!customer.equals(office))throw Status.PERMISSION_DENIED.withDescription("Session mismatch").asRuntimeException();
+            lockWorkspace(c,customer.workspace());
+            // A session may expire or be revoked while waiting for the workspace lock.
+            if(!customer.equals(lookup(c,session,CUSTOMER))||!office.equals(lookup(c,officeSession,OFFICE)))
+                throw Status.UNAUTHENTICATED.asRuntimeException();
+            // Missing and other customers' IDs are intentionally indistinguishable.
+            if(!customerOwns(c,customer,id))return CustomerTicketResult.getDefaultInstance();
+            return CustomerTicketResult.newBuilder().setTicket(ticket(c,customer.workspace(),id)).build();
+        });
+    }
+
     private static void requireCustomer(Connection c,Actor actor,UUID ticketId) throws SQLException {
+        if(!customerOwns(c,actor,ticketId))throw Status.NOT_FOUND.withDescription("Ticket not found").asRuntimeException();
+    }
+
+    private static boolean customerOwns(Connection c,Actor actor,UUID ticketId) throws SQLException {
         Integer owned=one(c,"SELECT 1 FROM tickets WHERE workspace_id=? AND ticket_id=? AND customer_account_id=?",
             row->row.getInt(1),actor.workspace(),ticketId,actor.account());
-        exists(owned,"Ticket not found");
+        return owned!=null;
     }
 
     private static boolean chatIsLive(Connection c,UUID workspace,UUID id) throws SQLException {
