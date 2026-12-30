@@ -43,6 +43,22 @@ final class PlatformResolvers {
                 .dataFetcher("setAtDesk", protect(false, e -> birb(office(e).setAtDesk(
                     DeskPresenceRequest.newBuilder().setBirbId(arg(e, "birbId"))
                         .setAtDesk(e.getArgument("atDesk")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("createState", protect(false, e -> state(office(e).createState(
+                    CreateStateRequest.newBuilder().setStateId(arg(e,"stateId")).setName(arg(e,"name"))
+                        .setColour(arg(e,"colour")).setChatEligible(e.getArgument("chatEligible"))
+                        .setEmailEligible(e.getArgument("emailEligible")).setDestination(arg(e,"destination")).build()))))
+                .dataFetcher("updateState", protect(false, e -> state(office(e).updateState(
+                    UpdateStateRequest.newBuilder().setStateId(arg(e,"stateId")).setName(arg(e,"name"))
+                        .setColour(arg(e,"colour")).setChatEligible(e.getArgument("chatEligible"))
+                        .setEmailEligible(e.getArgument("emailEligible")).setDestination(arg(e,"destination"))
+                        .setExpectedVersion(version(e)).build()))))
+                .dataFetcher("deleteState", protect(false, e -> settings(office(e).deleteState(
+                    DeleteStateRequest.newBuilder().setStateId(arg(e,"stateId")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("updatePolicies", protect(false, e -> policy(office(e).updatePolicies(
+                    UpdatePoliciesRequest.newBuilder().setChatLimit(e.getArgument("chatLimit")).setEmailLimit(e.getArgument("emailLimit"))
+                        .setIdleSeconds(e.getArgument("idleSeconds")).setDisconnectSeconds(e.getArgument("disconnectSeconds"))
+                        .setIdleStateId(arg(e,"idleStateId")).setDisconnectStateId(arg(e,"disconnectStateId"))
+                        .setExpectedVersion(version(e)).build()))))
                 .dataFetcher("createTicket", protect(true, e -> ticket(tickets(e, true).createTicket(
                     TicketRequest.newBuilder().setTicketId(arg(e, "ticketId")).setFirstMessageId(arg(e, "firstMessageId"))
                         .setChannel(arg(e, "channel")).setCustomerName(arg(e, "customerName"))
@@ -91,11 +107,23 @@ final class PlatformResolvers {
             } catch (IllegalArgumentException invalid) {
                 return failure(e, "Invalid request.");
             } catch (StatusRuntimeException unavailable) {
-                return failure(e, publicMessage(unavailable.getStatus().getCode()));
+                return failure(e, publicError(unavailable.getStatus()));
             } catch (RuntimeException unexpected) {
                 return failure(e, "The office is temporarily unavailable.");
             }
         };
+    }
+
+    private static String publicError(Status status) {
+        String message=status.getDescription();
+        // Only known settings validation text is surfaced; never forward arbitrary transport or database messages.
+        if(message!=null && java.util.Set.of("Capacity cannot be below existing reservations",
+                "Core states cannot be changed","Core states cannot be deleted","State name already exists",
+                "Custom state limit reached","State colour must be #RRGGBB",
+                "State name must be 1–40 letters, numbers or separated words",
+                "Chat limit must be 0–20","Email limit must be 0–20","Idle timeout must be 0–86400",
+                "Disconnect timeout must be 0–86400").contains(message))return message;
+        return publicMessage(status.getCode());
     }
 
     static String publicMessage(Status.Code code) {
@@ -128,7 +156,25 @@ final class PlatformResolvers {
 
     private static Map<String, Object> snapshot(Snapshot snapshot) {
         return Map.of("birbs", snapshot.getBirbsList().stream().map(PlatformResolvers::birb).toList(),
-                      "tickets", snapshot.getTicketsList().stream().map(PlatformResolvers::ticket).toList());
+                      "tickets", snapshot.getTicketsList().stream().map(PlatformResolvers::ticket).toList(),
+                      "settings",settings(snapshot.getSettings()));
+    }
+
+    private static Map<String,Object> settings(OfficeSettings settings) {
+        return Map.of("states",settings.getStatesList().stream().map(PlatformResolvers::state).toList(),
+            "policies",policy(settings.getPolicies()));
+    }
+
+    private static Map<String,Object> state(StateDefinition s) {
+        return Map.of("id",s.getId(),"name",s.getName(),"colour",s.getColour(),"core",s.getCore(),
+            "chatEligible",s.getChatEligible(),"emailEligible",s.getEmailEligible(),"destination",s.getDestination(),
+            "version",Long.toString(s.getVersion()));
+    }
+
+    private static Map<String,Object> policy(PolicySettings p) {
+        return Map.of("chatLimit",p.getChatLimit(),"emailLimit",p.getEmailLimit(),"idleSeconds",p.getIdleSeconds(),
+            "disconnectSeconds",p.getDisconnectSeconds(),"idleStateId",p.getIdleStateId(),
+            "disconnectStateId",p.getDisconnectStateId(),"version",Long.toString(p.getVersion()));
     }
 
     private static Map<String, Object> birb(Birb b) {

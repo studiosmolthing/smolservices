@@ -1,6 +1,11 @@
 package com.tinyceo.gateway;
 
 import com.tinyceo.contracts.Birb;
+import com.tinyceo.contracts.CreateStateRequest;
+import com.tinyceo.contracts.UpdatePoliciesRequest;
+import com.tinyceo.contracts.StateDefinition;
+import com.tinyceo.contracts.PolicySettings;
+import com.tinyceo.contracts.OfficeSettings;
 import com.tinyceo.contracts.DeskPresenceRequest;
 import com.tinyceo.contracts.LaptopConnectionRequest;
 import com.tinyceo.contracts.Snapshot;
@@ -65,6 +70,40 @@ final class GatewayContractTest {
             """,OFFICE,CUSTOMER));
         assertTrue(laptopResult.getErrors().isEmpty(),laptopResult.getErrors().toString());
         assertEquals(Map.of("setLaptopConnection",Map.of("connected",true,"version","3")),laptopResult.getData());
+    }
+
+    @Test
+    void settingsQueriesAndMutationsUseOfficeSessionAndKeepVersions() throws Exception {
+        var state=StateDefinition.newBuilder().setId("state-1").setName("SLEEPING").setColour("#829BB5")
+            .setEmailEligible(true).setDestination("SOFA").setVersion(2).build();
+        var settings=OfficeSettings.newBuilder().addStates(state).setPolicies(PolicySettings.newBuilder()
+            .setChatLimit(5).setEmailLimit(5).setIdleSeconds(600).setDisconnectSeconds(30).setVersion(1)).build();
+        var snapshot=Snapshot.newBuilder().setSettings(settings).build();
+        var query=schema("tinyceo.v1.OfficeRpc/GetOffice",OFFICE,snapshot);
+        var queried=query.execute(request("{ office { settings { states { id emailEligible core } policies { chatLimit version } } } }",OFFICE,CUSTOMER));
+        assertTrue(queried.getErrors().isEmpty(),queried.getErrors().toString());
+        assertEquals(Map.of("office",Map.of("settings",Map.of("states",List.of(Map.of("id","state-1","emailEligible",true,"core",false)),
+            "policies",Map.of("chatLimit",5,"version","1")))),queried.getData());
+
+        var createRequest=CreateStateRequest.newBuilder().setStateId("state-1").setName("Sleeping")
+            .setColour("#829BB5").setEmailEligible(true).setDestination("SOFA").build();
+        var create=schema("tinyceo.v1.OfficeRpc/CreateState",OFFICE,state,createRequest);
+        var created=create.execute(request("""
+            mutation { createState(stateId:"state-1",name:"Sleeping",colour:"#829BB5",chatEligible:false,emailEligible:true,destination:"SOFA") { id version } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(created.getErrors().isEmpty(),created.getErrors().toString());
+        assertEquals(Map.of("createState",Map.of("id","state-1","version","2")),created.getData());
+
+        var policyRequest=UpdatePoliciesRequest.newBuilder().setChatLimit(3).setEmailLimit(5).setIdleSeconds(600)
+            .setDisconnectSeconds(0).setIdleStateId("state-1").setDisconnectStateId("").setExpectedVersion(1).build();
+        var policy=schema("tinyceo.v1.OfficeRpc/UpdatePolicies",OFFICE,settings.getPolicies().toBuilder().setChatLimit(3)
+            .setDisconnectSeconds(0).setVersion(2).build(),policyRequest);
+        var updated=policy.execute(request("""
+            mutation { updatePolicies(chatLimit:3,emailLimit:5,idleSeconds:600,disconnectSeconds:0,
+                idleStateId:"state-1",disconnectStateId:"",version:"1") { chatLimit disconnectSeconds version } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(updated.getErrors().isEmpty(),updated.getErrors().toString());
+        assertEquals(Map.of("updatePolicies",Map.of("chatLimit",3,"disconnectSeconds",0,"version","2")),updated.getData());
     }
 
     @Test

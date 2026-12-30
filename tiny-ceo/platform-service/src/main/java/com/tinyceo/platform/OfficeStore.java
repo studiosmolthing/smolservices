@@ -46,7 +46,8 @@ final class OfficeStore {
             lockWorkspace(c,actor.workspace());
             return Snapshot.newBuilder()
                 .addAllBirbs(list(c,BIRBS+" ORDER BY b.created_at,b.birb_id",OfficeStore::map,actor.workspace()))
-                .addAllTickets(tickets.all(c,actor.workspace())).build();
+                .addAllTickets(tickets.all(c,actor.workspace()))
+                .setSettings(SettingsStore.snapshot(c,actor.workspace())).build();
         });
     }
 
@@ -98,7 +99,7 @@ final class OfficeStore {
 
     Birb changeState(String session, StateRequest r) {
         UUID id = parseId(r.getBirbId());
-        String state = choice(r.getState(),Set.of("ONLINE","AWAY","OFFLINE"),"state");
+        String state = SettingsStore.normalizeName(r.getState());
         return db.tx(c -> {
             UUID workspace = require(c,session,OFFICE).workspace();
             lockWorkspace(c,workspace);
@@ -106,7 +107,7 @@ final class OfficeStore {
             if (before.getState().equals(state) && before.getVersion()==r.getExpectedVersion()+1) return before;
             version(r.getExpectedVersion(),before.getVersion());
             if (before.getState().equals(state)) return before;
-            PresenceStore.applyState(c,workspace,id,before,stateId(c,workspace,state),state,
+            PresenceStore.applyState(c,workspace,id,before,stateId(c,workspace,state),
                 "BIRB_STATE_CHANGED",false,tickets);
             return birb(c,workspace,id);
         });

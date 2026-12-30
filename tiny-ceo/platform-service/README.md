@@ -6,9 +6,9 @@ Java / Vert.x business operations and private gRPC. MySQL remains the source of 
 - Requests to bootstrap must use JSON, `X-Tiny-Request: 1` and the same origin. The platform sets opaque HttpOnly cookies; only token hashes are stored.
 - A workspace lock serializes state transitions and routing reservations. Capacity is reserved before an offer, released once when it expires or closes, and checked in MySQL.
 - Round-robin cursor advances on each reservation. Worker invokes a bounded drain; no Kafka publication yet. Each change saves its event in the SQL outbox for eventual CDC.
-- Core states only. Away birbs receive asynchronous email, not chat. Offline birbs receive neither. Desk overflow opens annex/studio.
+- Core states remain fixed, with optional custom states. Away birbs receive asynchronous email, not chat. Offline birbs receive neither. Desk overflow opens annex/studio.
 - Private preview limits per workspace: 24 birbs, 200 tickets, 100 messages per ticket, 2,000 characters per message and 750,000 UTF-8 message bytes total. This bounds the current single-snapshot API. Customer email must end in `.test`; no real email is sent.
-- CEO login, public read-only CEO office, custom states, editable presence policies, channel conversion, pagination, WebSocket and public REST resource API are planned for later phases.
+- CEO login, public read-only CEO office, channel conversion, pagination, WebSocket and public REST resource API are planned for later phases.
 
 ## Virtual presence
 
@@ -17,6 +17,14 @@ Java / Vert.x business operations and private gRPC. MySQL remains the source of 
 - A worker tick updates open virtual-laptop heartbeats every 10s, processes due disconnect and idle rules within a workspace transaction, and applies the configured state or Offline if no target exists. The browser is not a heartbeat source.
 - Chat becomes inactive after 1h without interaction. Pending offers are released and not reoffered; assigned conversations keep their slot until closure. A reply reactivates an assigned chat.
 
+## Office settings
+
+- Core Online, Away and Offline are fixed and always listed first. Create up to 12 active custom states, each with its colour, channel eligibility and destination action.
+- Custom state changes update affected birbs and release only pending offers that are no longer eligible. Deleting an in-use state moves those birbs Offline, resets its policy references, and preserves assigned ticket reservations.
+- Chat/email capacity defaults to 5; change either to 0–20 only if every existing reservation fits. Increases wake eligible queued work.
+- Idle and disconnect durations use seconds (0 disables). Disabling clears pending deadlines; changing a nonzero duration affects new deadlines, while pending deadlines keep their original time and use the latest valid target. Re-enabling a disabled rule starts tracking on the next relevant laptop or desk activity, rather than retroactively scheduling existing presence. Missing targets fall back to Offline.
+- State and policy changes persist to the settings event outbox; affected birbs also emit their own events. Deleted state names may be recreated with a new ID.
+
 ## Tests
 
-Unit tests validate inputs, UUIDs, version checks and UTF-8 budgets. Run the MySQL-backed integration tests against a disposable schema by providing `DB_TEST_URL`, `DB_TEST_USER`, `DB_TEST_PASSWORD` during Maven tests. They cover real migrations, race-safe routing, capacity, retries, message-ID conflicts, snapshot limits, guest isolation, deterministic presence deadlines, independent heartbeats and chat inactivity.
+Unit tests validate inputs, UUIDs, version checks and UTF-8 budgets. Run the MySQL-backed integration tests against a disposable schema by providing `DB_TEST_URL`, `DB_TEST_USER`, `DB_TEST_PASSWORD` during Maven tests. They cover real migrations, race-safe routing, capacity, retries, message-ID conflicts, snapshot limits, guest isolation, deterministic presence deadlines, independent heartbeats, chat inactivity, custom state lifecycle and policy constraints.
