@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tiny-ceo-config
+data:
+  DB_NAME: tinyceo
+  DB_USER: tinyceo
+  DB_URL: "jdbc:mysql://mysql:3306/tinyceo?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&connectTimeout=5000&socketTimeout=10000"
+  GRPC_HOST: platform-service
+  GRPC_PORT: "9090"
+  HTTP_PORT: "8080"
+  PORT: "8081"
+  POLL_INTERVAL_MS: "1000"
+  PUBLIC_ORIGIN: "http://localhost:8080"
+  COOKIE_SECURE: "false"
+  PUBLIC_DEMO: "false"
+  ENABLE_GUEST_CLEANUP: "false"
+  MAX_ACTIVE_GUESTS: "50"
+  MAX_RETAINED_GUESTS: "250"
+  MAX_GUEST_SESSIONS: "8"
