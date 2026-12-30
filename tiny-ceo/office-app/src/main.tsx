@@ -15,7 +15,7 @@ const initialTheme=():Theme=>{try{const t=localStorage.getItem('tiny-ceo-theme')
 function App() {
   const {snapshot,connection,error,busy,mutate,reconnect,clearError}=useOffice();
   const [theme,setTheme]=useState<Theme>(initialTheme),[room,setRoom]=useState('hq');
-  const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null);
+  const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null),[recruitmentId,setRecruitmentId]=useState<string>();
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
   const alerts=new Set(tickets.filter(t=>t.status!=='CLOSED' && t.routingPhase==='OFFERED').map(t=>t.offeredBirbId).filter(Boolean));
   const disabled=connection!=='ready';
@@ -41,8 +41,8 @@ function App() {
       {error&&<div className="error" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={clearError}>×</button></div>}
       <div className="workspace">
         <section className="map-panel">
-          <div className="section-header"><div><h3>Office</h3><small>Click a birb to open its laptop and inbox.</small></div><div className="room-tabs" aria-label="Office rooms">{rooms.map(r=><button key={r} className={room===r?'selected':''} aria-pressed={room===r} onClick={()=>setRoom(r)}>{roomNames[r]}</button>)}</div></div>
-          <OfficeMap room={room} birbs={birbs} availableStates={availableStates} alertIds={alerts} dark={theme==='dark'} onBirb={setInbox} onRecruit={()=>{if(!disabled)setRecruit(true);}}/>
+          <div className="section-header"><div><h3>Office</h3><small>Tap a birb or its workstation to open the inbox; tap the office props for a little fun.</small></div><div className="room-tabs" aria-label="Office rooms">{rooms.map(r=><button key={r} className={room===r?'selected':''} aria-pressed={room===r} onClick={()=>setRoom(r)}>{roomNames[r]}</button>)}</div></div>
+          <OfficeMap room={room} birbs={birbs} availableStates={availableStates} alertIds={alerts} dark={theme==='dark'} recruitmentId={recruitmentId} onRecruitmentPresented={id=>setRecruitmentId(current=>current===id?undefined:current)} onBirb={setInbox} onRecruit={()=>{if(!disabled)setRecruit(true);}}/>
           <footer className="map-footer"><span>☕ Coffee corner</span><span>🏓 Play zone</span><span>🪑 {birbs.filter(b=>roomKey(b.room)===room).length}/8 work spots</span></footer>
         </section>
         <aside className="roster">
@@ -62,7 +62,7 @@ function App() {
     <button className="chat-launcher" onClick={()=>setChat(s=>!s)} aria-expanded={chat}><Sprite species="cockatiel" colour="lutino" size={51}/><span><strong>Ask a birb</strong><small>{chat?'Close chat':'Need help?'}</small></span><span className="chat-sparkle" aria-hidden="true">✦</span></button>
     {/* Keep the current customer conversation while the launcher is collapsed. */}
     <div hidden={!chat}><AskBirb tickets={tickets} policy={snapshot?.settings.policies} onClose={()=>setChat(false)} mutate={mutate} busy={busy} disabled={disabled} error={error}/></div>
-    {recruit&&<RecruitDialog onClose={()=>setRecruit(false)} onDone={b=>{setRoom(roomKey(b.room));setRecruit(false);}} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
+    {recruit&&<RecruitDialog onClose={()=>setRecruit(false)} onDone={b=>{setRoom(roomKey(b.room));setRecruitmentId(b.id);setRecruit(false);}} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} availableStates={availableStates} policy={snapshot?.settings.policies} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {managedBird&&<BirbProfileDialog key={managedBird.id} birb={managedBird} onClose={()=>setManageId(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {settings&&<SettingsDialog settings={snapshot?.settings} theme={theme} onTheme={setTheme} onClose={()=>setSettings(false)} error={error} mutate={mutate} busy={busy} disabled={disabled}/>}

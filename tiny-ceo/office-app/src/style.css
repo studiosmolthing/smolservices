@@ -235,3 +235,11 @@ textarea{resize:vertical;min-height:68px}
 .policy-form .policy-checkbox{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .policy-checkbox input{width:19px;height:19px;min-height:19px;accent-color:var(--primary);margin:0;flex-shrink:0}
 @media(max-width:650px){.customer-chat{width:calc(100vw - 20px)}.customer-messages{max-height:32vh}.ticket-status-controls button{flex:1}.ticket-actions .form-actions button{flex:1}}
+
+.map-activities{padding:7px 14px;border-top:1px solid var(--line);background:var(--panel);font-size:.78rem;color:var(--muted)}
+.map-activities summary{cursor:pointer;font-weight:650;padding:5px 0;min-height:32px}
+.map-activities>div{display:flex;flex-wrap:wrap;gap:5px;padding:6px 0}
+.map-activities button{font-size:.73rem;min-height:44px;flex:1}
+.office-live{display:block;font-size:.76rem;color:var(--muted);padding:4px 14px 7px}
+.office-live:empty{padding:0;min-height:0}
+@media(max-width:650px){.map-activities summary{min-height:44px;padding:10px 0}.map-activities button{min-width:95px}}

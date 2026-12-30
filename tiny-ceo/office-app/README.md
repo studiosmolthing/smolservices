@@ -21,3 +21,7 @@ npm run build
 ## Current scope
 
 Recruit, edit and remove birbs; change core/custom states; simulate laptop disconnect/reconnect and walking away/returning; view roster/capacity; create chat/email tickets, accept, reply, change Open/Pending status, convert enabled chats to email and close. Customers can follow up and explicitly end a chat according to the office policy. Office settings support custom availability states, destination selection, channel eligibility, team capacity and idle/disconnect timeout policies. Device appearance is stored locally. Advanced routing modes depend on later backend contracts. Virtual presence does not replace core availability; timeout policy changes are applied by the backend.
+
+## Office motion
+
+The visual layer uses the approved room blueprints without changing collision data or backend positions. A recruit animation is triggered only by a successful recruit response, then uses a walkable capsule-adjacent tile and the server's assigned destination. The runtime motion atlas is derived from the original layered boxing-bag and table-tennis art; coffee steam, plant sway and sports effects are cosmetic. Reduced-motion mode suppresses the animation and displays server positions directly. Keyboard-accessible office interaction buttons complement the map.

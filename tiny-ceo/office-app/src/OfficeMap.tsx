@@ -1,141 +1,260 @@
-import { useEffect, useRef } from 'react';
+import {useEffect,useRef,useState} from 'react';
 import Phaser from 'phaser';
-import type { Birb, StateDefinition } from './api';
+import type {Birb,StateDefinition} from './api';
 import {foregroundFor,safeColour} from './settings-model';
-import { findPath, spriteKey, mapAvailabilityLabel, type RoomBlueprint, type Tile } from './model';
+import {findPath,recruitSpawn,spriteKey,mapAvailabilityLabel,type RoomBlueprint,type Tile} from './model';
+import {TILE,scenePixel as pixel,workstationOccupant,dampedSway,bounceOffset,type Rect} from './office-motion';
 
-const TILE = 32;
-const WIDTH = 40 * TILE, HEIGHT = 30 * TILE;
-const pixel = (tile: Tile) => ({ x: tile.x*TILE + TILE/2, y: tile.y*TILE + TILE/2 });
-type Visual = {
-  group: Phaser.GameObjects.Container; sprite: Phaser.GameObjects.Image;
-  status: Phaser.GameObjects.Text; name: Phaser.GameObjects.Text;
-  marker: Phaser.GameObjects.Text; destination: Tile; walk?: Phaser.Tweens.TweenChain;
+const WIDTH=40*TILE,HEIGHT=30*TILE;
+type Visual={
+  group:Phaser.GameObjects.Container;sprite:Phaser.GameObjects.Image;status:Phaser.GameObjects.Text;
+  name:Phaser.GameObjects.Text;marker:Phaser.GameObjects.Text;destination:Tile;walk?:Phaser.Tweens.TweenChain;revealUntil:number;
 };
-type Props = {
-  room: string; birbs: Birb[]; availableStates:StateDefinition[]; alertIds: Set<string>; dark: boolean;
-  onBirb: (id:string) => void; onRecruit: () => void;
+type Prop={
+  id:string;asset:string;art:Phaser.GameObjects.Image;scale:number;depth:number;
+  moving?:Phaser.GameObjects.Image;started:number;
 };
-const statusColors: Record<string, string> = {ONLINE:'#B9F7BB', AWAY:'#FFE397', OFFLINE:'#E3E8ED'};
+type Props={
+  room:string;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
+  recruitmentId?:string;onRecruitmentPresented:(id:string)=>void;onBirb:(id:string)=>void;onRecruit:()=>void;
+};
+const statusColors:Record<string,string>={ONLINE:'#B9F7BB',AWAY:'#FFE397',OFFLINE:'#E3E8ED'};
+const propNotices:Record<string,string>={coffee_machine:'Coffee is brewing! ☕',plant_pot:'A little leaf wiggle.',boxing_bag:'Boxing bag sway! 🥊',foosball:'Foosball rally!',table_tennis:'Ping-pong rally! 🏓',water_cooler:'Fresh water bubbles.',sofa_blue:'Time for a tiny break.',sofa_cream:'Time for a tiny break.'};
+const confettiColors=[0xfab330,0x459ce6,0x65c090,0xef7e8c,0xa27dd5];
 class OfficeScene extends Phaser.Scene {
-  private blueprint!: RoomBlueprint;
-  private visuals = new Map<string, Visual>();
-  private atlasFrames = new Map<string,string>();
-  private ready = false;
-  constructor(private readonly options: () => Props) { super('office'); }
-  preload() {
-    for(let i=0; i<4; i++) this.load.atlas(`sprites-${i}`, `/art/sprites-${i}.webp`, `/art/sprites-${i}.json`);
-    this.load.json('room', `/art/${this.options().room}.room.json`);
+  private blueprint!:RoomBlueprint;
+  private visuals=new Map<string,Visual>();
+  private atlasFrames=new Map<string,string>();
+  private props:Prop[]=[];
+  private celebrated=new Set<string>();
+  private celebrations:{x:number;y:number;started:number}[]=[];
+  private effects!:Phaser.GameObjects.Graphics;
+  private ready=false;
+  private readonly motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  constructor(private readonly options:()=>Props,private readonly notify:(message:string)=>void,private readonly onReady:()=>void){super('office');}
+  preload(){
+    for(let i=0;i<4;i++)this.load.atlas(`sprites-${i}`,`/art/sprites-${i}.webp`,`/art/sprites-${i}.json`);
+    this.load.atlas('motion-art','/art/motion.webp','/art/motion.json');
+    this.load.json('room',`/art/${this.options().room}.room.json`);
   }
-  create() {
-    this.blueprint = this.cache.json.get('room') as RoomBlueprint;
-    for(let i=0; i<4; i++) {
-      const atlas = `sprites-${i}`;
-      this.textures.get(atlas).getFrameNames().forEach(frame => this.atlasFrames.set(frame,atlas));
+  create(){
+    this.blueprint=this.cache.json.get('room') as RoomBlueprint;
+    for(let i=0;i<4;i++){
+      const atlas=`sprites-${i}`;
+      this.textures.get(atlas).getFrameNames().forEach(frame=>this.atlasFrames.set(frame,atlas));
     }
-    const ground = this.add.graphics();
-    ground.fillStyle(0xc4c9d4,1).fillRect(0,0,WIDTH,HEIGHT);
-    ground.lineStyle(1,0xa5adbf,.8);
-    for(let x=0;x<=WIDTH;x+=TILE) ground.lineBetween(x,0,x,HEIGHT);
-    for(let y=0;y<=HEIGHT;y+=TILE) ground.lineBetween(0,y,WIDTH,y);
-    ground.setDepth(-2);
-    const layers: Record<string, number> = {architecture:1, ground_decor:2, furniture:3, seat:4, overlay:5};
-    const walls = this.add.graphics().setDepth(1);
-    for(const object of this.blueprint.objects) {
-      const {x,y,w,h} = object.rect;
-      const atlas=this.atlasFrames.get(object.asset);
-      if(!atlas) continue;
-      // Wall strips follow the blueprint. Furniture uses anchored, transparent artwork.
-      if(object.asset==='wall') {
+    this.drawFloor();
+    const layers:Record<string,number>={architecture:1,ground_decor:2,furniture:3,seat:4,overlay:5};
+    const walls=this.add.graphics().setDepth(1);
+    for(const object of this.blueprint.objects){
+      const {x,y,w,h}=object.rect,atlas=this.atlasFrames.get(object.asset);
+      if(!atlas)continue;
+      if(object.asset==='wall'){
         walls.fillStyle(0x30455d).fillRect(x*TILE,y*TILE,w*TILE,h*TILE);
         walls.lineStyle(4,0x7388a2).strokeRect(x*TILE+2,y*TILE+2,w*TILE-4,h*TILE-4);
         continue;
       }
-      const baseX=(x+w/2)*TILE, baseY=(y+h)*TILE;
-      const art=this.add.image(baseX,baseY,atlas,object.asset).setOrigin(.5,1);
-      const ratio=Math.min(w*TILE/art.width, Math.max(h*TILE, w*TILE*.84)/art.height);
-      art.setScale(ratio).setDepth(layers[object.layer] ?? 3);
-      if(object.interaction?.onClick) {
-        art.setInteractive({useHandCursor:true});
-        art.on('pointerdown',()=>{
-          if(object.asset==='recruit_capsule') this.options().onRecruit();
-          if(!this.tweens.isTweening(art)) this.tweens.add({targets:art,angle:object.asset==='boxing_bag'?10:3,duration:170,yoyo:true,repeat:2,ease:'Sine.easeInOut'});
-        });
+      const baseX=(x+w/2)*TILE,baseY=(y+h)*TILE,depth=layers[object.layer]??3;
+      const layered=object.asset==='boxing_bag'?'boxing-bag-stand':object.asset==='table_tennis'?'table-tennis-without-ball':undefined;
+      const art=this.add.image(baseX,baseY,layered?'motion-art':atlas,layered??object.asset).setOrigin(.5,1);
+      const boost=object.asset==='boxing_bag'?1.25:object.asset==='plant_pot'?1.2:1;
+      const scale=Math.min(w*TILE/art.width,Math.max(h*TILE,w*TILE*.84)/art.height)*boost;
+      art.setScale(scale).setDepth(depth);
+      const prop:Prop={id:object.id,asset:object.asset,art,scale,depth,started:-Infinity};
+      if(object.asset==='boxing_bag'){
+        // The supplied stand remains fixed; the transparent bag layer pivots at the hinge.
+        prop.moving=this.add.image(baseX+(.681-.5)*art.displayWidth,baseY-(1-.113)*art.displayHeight,'motion-art','boxing-bag-moving')
+          .setOrigin(.681,.113).setScale(scale).setDepth(depth+.1);
+      }
+      if(object.interaction?.onClick||['monitor','laptop'].includes(object.asset)){
+        this.hitTarget(art,object.asset==='recruit_capsule'?96:64);
+        art.on('pointerdown',()=>this.activate(prop));
+        this.props.push(prop);
       }
     }
-    this.ready = true;
+    this.effects=this.add.graphics().setDepth(9);
+    this.ready=true;this.onReady();
   }
-  update() {
-    if(!this.ready) return;
-    const props=this.options();
-    this.cameras.main.setBackgroundColor(props.dark ? '#172a38' : '#c4c9d4');
-    const visible=props.birbs.filter(b=>roomKey(b.room)===props.room);
-    const ids=new Set(visible.map(b=>b.id));
-    for(const [id,visual] of this.visuals) {
-      if(!ids.has(id)) { visual.walk?.stop(); visual.group.destroy(true); this.visuals.delete(id); }
+  private drawFloor(){
+    const ground=this.add.graphics().setDepth(-2);
+    for(let x=0;x<this.blueprint.grid.width;x++)for(let y=0;y<this.blueprint.grid.height;y++){
+      ground.fillStyle((x+y)%2?0xcbd1da:0xc6cdd7).fillRect(x*TILE,y*TILE,TILE,TILE);
     }
-    for(const birb of visible) this.syncBirb(birb,props.alertIds.has(birb.id));
+    ground.lineStyle(1,0x9eabba,.75);
+    for(let x=0;x<=WIDTH;x+=TILE)ground.lineBetween(x,0,x,HEIGHT);
+    for(let y=0;y<=HEIGHT;y+=TILE)ground.lineBetween(0,y,WIDTH,y);
+    // Ground-only decorative zones respect the existing collision/slot blueprint.
+    const pads=this.add.graphics().setDepth(-1);
+    const pad=(rect:Rect,fill:number,border:number)=>{
+      const x=Math.max(1,rect.x)*TILE+3,y=Math.max(1,rect.y)*TILE+3;
+      const w=(Math.min(39,rect.x+rect.w)*TILE-x)-3,h=(Math.min(29,rect.y+rect.h)*TILE-y)-3;
+      if(w<=0||h<=0)return;
+      pads.fillStyle(fill,.62).fillRect(x,y,w,h).lineStyle(3,border,.65).strokeRect(x,y,w,h);
+      pads.lineStyle(1,0xffffff,.34).strokeRect(x+7,y+7,w-14,h-14);
+    };
+    const desks=this.blueprint.objects.filter(o=>o.asset==='seated_desk').map(o=>o.rect);
+    if(desks.length){
+      const x=Math.min(...desks.map(r=>r.x))-1,y=Math.min(...desks.map(r=>r.y))-1;
+      const right=Math.max(...desks.map(r=>r.x+r.w))+1,bottom=Math.max(...desks.map(r=>r.y+r.h))+2;
+      pad({x,y,w:right-x,h:bottom-y},0xaebfd0,0x8fa5b9);
+    }
+    for(const object of this.blueprint.objects){
+      const {asset,rect:r}=object;
+      if(['cafe_counter','foosball','table_tennis'].includes(asset))pad({x:r.x-1,y:r.y-1,w:r.w+2,h:r.h+2},0xe7cfaa,0xb69c78);
+      if(asset==='recruit_capsule')pad({x:r.x-1,y:r.y-1,w:r.w+2,h:r.h+2},0xe4dec6,0xc5b887);
+    }
   }
-  private syncBirb(birb:Birb, hasAlert:boolean) {
-    const key=spriteKey(birb.species,birb.colour);
-    const state=birb.state.toUpperCase();
+  private hitTarget(image:Phaser.GameObjects.Image,minimum:number){
+    const w=Math.max(image.width,minimum/image.scaleX),h=Math.max(image.height,minimum/image.scaleY);
+    image.setInteractive({hitArea:new Phaser.Geom.Rectangle((image.width-w)/2,(image.height-h)/2,w,h),hitAreaCallback:Phaser.Geom.Rectangle.Contains,useHandCursor:true});
+  }
+  /** Keyboard/touch alternatives activate the same cosmetic props as the canvas. */
+  activateAsset(asset:string){
+    const prop=this.props.find(p=>p.asset===asset);if(prop)this.activate(prop);
+  }
+  private activate(prop:Prop){
+    if(prop.asset==='recruit_capsule'){this.options().onRecruit();return;}
+    if(['seated_desk','standing_desk','monitor','laptop'].includes(prop.asset)){
+      const current=this.options();
+      const occupant=workstationOccupant(prop.id,this.blueprint.destinations??[],current.birbs.filter(b=>roomKey(b.room)===current.room));
+      if(occupant)current.onBirb(occupant.id);else this.notify('This workstation is free.');
+    }else this.notify(propNotices[prop.asset]??'A tiny office moment.');
+    prop.started=this.time.now;
+  }
+  update(time:number){
+    if(!this.ready)return;
+    const props=this.options();
+    // A new room prop can arrive just before React destroys the old scene.
+    if(props.room!==this.blueprint.roomId)return;
+    const reduced=this.motion.matches;
+    this.cameras.main.setBackgroundColor(props.dark?'#172a38':'#c4c9d4');
+    const visible=props.birbs.filter(b=>roomKey(b.room)===props.room),ids=new Set(visible.map(b=>b.id));
+    for(const [id,visual] of this.visuals)if(!ids.has(id)){
+      visual.walk?.stop();this.tweens.killTweensOf(visual.sprite);visual.group.destroy(true);this.visuals.delete(id);
+    }
+    for(const birb of visible)this.syncBirb(birb,props.alertIds.has(birb.id),time,reduced);
+    this.animateProps(time,reduced);
+  }
+  private animateProps(time:number,reduced:boolean){
+    this.effects.clear();
+    for(const prop of this.props){
+      const elapsed=time-prop.started,art=prop.art;
+      if(prop.asset==='plant_pot')art.setAngle(reduced?0:Math.sin(time/900+art.x)*1.5+dampedSway(elapsed,900,8));
+      else if(prop.moving)prop.moving.setAngle(reduced?0:dampedSway(elapsed,1300));
+      else if(prop.asset==='recruit_capsule'){
+        const texture=!reduced&&elapsed>=0&&elapsed<750?'recruit_capsule_open':'recruit_capsule';
+        if(art.frame.name!==texture)art.setTexture(this.atlasFrames.get(texture)!,texture).setScale(prop.scale);
+      }else if(!['foosball','table_tennis','coffee_machine','water_cooler'].includes(prop.asset)){
+        art.setScale(prop.scale*(reduced?1:1+Math.sin(Math.PI*Math.max(0,1-elapsed/500))*.045));
+      }
+      if(prop.asset==='table_tennis'||prop.asset==='foosball'){
+        // The original table-tennis layer has no ball; a neutral pixel remains visible at rest.
+        const playing=!reduced&&elapsed>=0&&elapsed<950;
+        if(prop.asset==='table_tennis'||playing){
+          const progress=playing?elapsed/950:0,x=art.x+(playing?Math.sin(progress*Math.PI*3)*art.displayWidth*.27:art.displayWidth*.08);
+          const y=art.y-art.displayHeight*.57+(playing?bounceOffset((progress*3)%1,art.displayHeight*.18):0);
+          this.effects.fillStyle(0x34495e,.7).fillRect(x-3,y-3,6,6).fillStyle(0xfff4d8).fillRect(x-2,y-2,4,4);
+        }
+      }
+      if(reduced)continue;
+      if(prop.asset==='coffee_machine'||(prop.asset==='water_cooler'&&elapsed>=0&&elapsed<1000)){
+        for(let i=0;i<5;i++){
+          const phase=((time+i*170)%850)/850,x=art.x+Math.sin(time/230+i)*5;
+          const y=art.y-art.displayHeight*.83-phase*30;
+          this.effects.fillStyle(prop.asset==='coffee_machine'?0xfff8e7:0xc2ecff,(1-phase)*.75).fillRect(x,y,4,4);
+        }
+      }
+    }
+    if(reduced){this.celebrations=[];return;}
+    this.celebrations=this.celebrations.filter(c=>time-c.started<1200);
+    for(const c of this.celebrations){
+      const t=(time-c.started)/1200;
+      for(let i=0;i<36;i++){
+        const angle=i*2.39996,spread=35+(i%7)*12;
+        const x=c.x+Math.cos(angle)*spread*t,y=c.y-60*t+Math.sin(angle)*spread*t+95*t*t;
+        this.effects.fillStyle(confettiColors[i%confettiColors.length],1-t).fillRect(x,y,4+(i%2)*2,4);
+      }
+    }
+  }
+  private reveal(birb:Birb,visual:Visual,end:Tile,time:number,reduced:boolean){
+    this.celebrated.add(birb.id);
+    this.options().onRecruitmentPresented(birb.id);
+    this.notify(`Welcome, ${birb.name}! Heading to the assigned work spot.`);
+    if(reduced)return;
+    visual.walk?.stop();
+    const spawn=recruitSpawn(this.blueprint,end),position=pixel(spawn);
+    visual.destination=spawn;visual.group.setPosition(position.x,position.y);
+    visual.revealUntil=time+570;
+    const sprite=visual.sprite,scale=Math.min(1,52/Math.max(sprite.width,sprite.height));
+    sprite.setY(-24).setScale(scale*.45);
+    this.tweens.add({targets:sprite,y:0,scaleX:scale,scaleY:scale,duration:540,ease:'Bounce.easeOut'});
+    const capsule=this.props.find(p=>p.asset==='recruit_capsule');
+    if(capsule)capsule.started=time;
+    this.celebrations.push({x:capsule?.art.x??position.x,y:capsule?capsule.art.y-capsule.art.displayHeight*.65:position.y,started:time});
+  }
+  private syncBirb(birb:Birb,hasAlert:boolean,time:number,reduced:boolean){
+    const key=spriteKey(birb.species,birb.colour),state=birb.state.toUpperCase();
     const end:Tile={x:Math.max(0,Math.min(39,birb.x)),y:Math.max(0,Math.min(29,birb.y))};
     let visual=this.visuals.get(birb.id);
-    if(!visual) {
-      const entry='tile' in this.blueprint.entrance ? this.blueprint.entrance.tile : this.blueprint.entrance;
-      const position=pixel(entry);
-      const sprite=this.add.image(0,0,this.atlasFrames.get(key)!,key).setOrigin(.5,.7);
+    if(!visual){
+      const position=pixel(end),sprite=this.add.image(0,0,this.atlasFrames.get(key)!,key).setOrigin(.5,.7);
       sprite.setScale(Math.min(1,52/Math.max(sprite.width,sprite.height)));
       const name=this.add.text(0,-45,birb.name,{fontFamily:'system-ui',fontSize:'17px',color:'#fff',fontStyle:'bold',backgroundColor:'#30455d',padding:{x:5,y:3}}).setOrigin(.5);
       const status=this.add.text(0,-23,'',{fontFamily:'system-ui',fontSize:'13px',color:'#fff',backgroundColor:'#30455d',padding:{x:4,y:2}}).setOrigin(.5);
       const marker=this.add.text(27,-45,'!',{fontFamily:'system-ui',fontSize:'23px',color:'#fff',fontStyle:'bold',backgroundColor:'#B86F11',padding:{x:5,y:0}}).setOrigin(.5);
       const group=this.add.container(position.x,position.y,[sprite,name,status,marker]).setSize(58,72).setDepth(10);
-      sprite.setInteractive({useHandCursor:true}).on('pointerdown',()=>this.options().onBirb(birb.id));
+      this.hitTarget(sprite,74);
+      sprite.on('pointerdown',()=>this.options().onBirb(birb.id));
       name.setInteractive({useHandCursor:true}).on('pointerdown',()=>this.options().onBirb(birb.id));
-      visual={group,sprite,name,status,marker,destination:entry};this.visuals.set(birb.id,visual);
+      visual={group,sprite,name,status,marker,destination:end,revealUntil:0};this.visuals.set(birb.id,visual);
     }
     if(visual.sprite.frame.name!==key){
       visual.sprite.setTexture(this.atlasFrames.get(key)!,key);
       visual.sprite.setScale(Math.min(1,52/Math.max(visual.sprite.width,visual.sprite.height)));
+      this.hitTarget(visual.sprite,74);
     }
     visual.name.setText(birb.name);
-    const definition=this.options().availableStates.find(s=>s.name===birb.state);
-    const customColour=definition&&!definition.core?safeColour(definition.colour):undefined;
-    visual.status.setText(mapAvailabilityLabel(birb))
-      .setBackgroundColor(customColour??'#30455d')
-      .setColor(customColour?foregroundFor(customColour):statusColors[state]??'#E3E8ED');
+    const definition=this.options().availableStates.find(s=>s.name===birb.state),custom=definition&&!definition.core?safeColour(definition.colour):undefined;
+    visual.status.setText(mapAvailabilityLabel(birb)).setBackgroundColor(custom??'#30455d').setColor(custom?foregroundFor(custom):statusColors[state]??'#E3E8ED');
     visual.marker.setVisible(hasAlert);
-    if(visual.destination.x===end.x && visual.destination.y===end.y) return;
+    // Only an explicit successful recruit response requests this one-time reveal.
+    if(this.options().recruitmentId===birb.id&&!this.celebrated.has(birb.id))this.reveal(birb,visual,end,time,reduced);
+    if(reduced){
+      visual.walk?.stop();visual.walk=undefined;this.tweens.killTweensOf(visual.sprite);
+      visual.sprite.setY(0).setScale(Math.min(1,52/Math.max(visual.sprite.width,visual.sprite.height)));
+      const p=pixel(end);visual.group.setPosition(p.x,p.y);visual.destination=end;visual.revealUntil=0;return;
+    }
+    if(visual.revealUntil>time)return;
+    if(visual.revealUntil){visual.revealUntil=0;visual.sprite.setY(0).setScale(Math.min(1,52/Math.max(visual.sprite.width,visual.sprite.height)));}
+    if(visual.destination.x===end.x&&visual.destination.y===end.y)return;
     visual.walk?.stop();
     const start={x:Math.round((visual.group.x-TILE/2)/TILE),y:Math.round((visual.group.y-TILE/2)/TILE)};
     const path=findPath(start,end,this.blueprint.grid,this.blueprint.collision);
     visual.destination=end;
-    // If the backend reports a reserved tile unreachable through this art template,
-    // display the actual position instead of pretending the bird walked through furniture.
-    if(!path?.length) { const p=pixel(end);visual.group.setPosition(p.x,p.y);return; }
-    visual.walk=this.tweens.chain({
-      targets:visual.group,
-      tweens:path.map(p=>({ ...pixel(p),duration:72,ease:'Linear' }))
-    });
+    if(!path?.length){const p=pixel(end);visual.group.setPosition(p.x,p.y);return;}
+    visual.walk=this.tweens.chain({targets:visual.group,tweens:path.map(p=>({...pixel(p),duration:72,ease:'Linear'}))});
   }
 }
-export function roomKey(room:string):string {
-  const text=room.toLowerCase();
-  return text.includes('annex') ? 'annex' : text.includes('studio') ? 'studio' : 'hq';
+export function roomKey(room:string):string{
+  const text=room.toLowerCase();return text.includes('annex')?'annex':text.includes('studio')?'studio':'hq';
 }
-export function OfficeMap(props:Props) {
-  const element=useRef<HTMLDivElement>(null), latest=useRef(props);
+const activities=[['coffee_machine','☕ Coffee'],['plant_pot','🌿 Plant'],['boxing_bag','🥊 Boxing'],['foosball','⚽ Foosball'],['table_tennis','🏓 Ping-pong']];
+export function OfficeMap(props:Props){
+  const element=useRef<HTMLDivElement>(null),latest=useRef(props),sceneRef=useRef<OfficeScene|null>(null);
+  const [ready,setReady]=useState(false),[notice,setNotice]=useState('');
   latest.current=props;
   useEffect(()=>{
-    if(!element.current) return;
-    const game=new Phaser.Game({
-      type: Phaser.AUTO, parent:element.current, width:WIDTH,height:HEIGHT,
-      backgroundColor:'#c4c9d4',pixelArt:true,roundPixels:true,
-      scene:new OfficeScene(()=>latest.current),
-      scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},
-      audio:{noAudio:true}
-    });
-    return ()=>game.destroy(true);
+    if(!element.current)return;
+    let active=true;setReady(false);
+    const scene=new OfficeScene(()=>latest.current,text=>{if(active)setNotice(text);},()=>{if(active)setReady(true);});
+    sceneRef.current=scene;
+    const game=new Phaser.Game({type:Phaser.AUTO,parent:element.current,width:WIDTH,height:HEIGHT,backgroundColor:'#c4c9d4',pixelArt:true,roundPixels:true,scene,
+      scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},audio:{noAudio:true}});
+    return()=>{active=false;sceneRef.current=null;game.destroy(true);};
   },[props.room]);
-  return <div className="office-canvas" ref={element} aria-label="Interactive birb office map. Use the roster to choose a birb with the keyboard."/>;
+  return <>
+    <div className="office-canvas" ref={element} aria-label="Interactive birb office map. Tap a birb or occupied workstation for its inbox; tap furnishings for little animations. Keyboard alternatives below."/>
+    <details className="map-activities"><summary>Play with the office</summary><div>{activities.map(([asset,label])=><button key={asset} disabled={!ready} onClick={()=>sceneRef.current?.activateAsset(asset)}>{label}</button>)}</div></details>
+    <div className="office-live" aria-live="polite" data-testid="office-notice">{notice}</div>
+  </>;
 }
