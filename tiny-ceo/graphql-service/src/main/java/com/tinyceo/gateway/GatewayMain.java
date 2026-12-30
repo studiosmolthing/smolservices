@@ -63,11 +63,16 @@ public final class GatewayMain {
             .failureHandler(ctx -> respond(ctx, ctx.statusCode() == 413 ? 413 : 400,
                 error(ctx.statusCode() == 413 ? "Request too large." : "Invalid request.")));
 
-        vertx.createHttpServer()
+        var realtime = new Realtime(vertx, channel, expectedOrigin, System.getenv("KAFKA_BOOTSTRAP_SERVERS"));
+        router.get("/events").handler(ctx -> respond(ctx, 426, error("WebSocket upgrade required.")));
+        vertx.createHttpServer(new io.vertx.core.http.HttpServerOptions()
+                .setMaxWebSocketFrameSize(512).setMaxWebSocketMessageSize(512))
+            .webSocketHandshakeHandler(realtime::upgrade)
             .requestHandler(router)
             .listen(Integer.parseInt(env("PORT", "8081")))
             .toCompletionStage().toCompletableFuture().join();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            realtime.close();
             channel.shutdownNow();
             vertx.close();
         }));

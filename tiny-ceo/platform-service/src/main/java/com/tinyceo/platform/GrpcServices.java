@@ -14,6 +14,7 @@ final class GrpcServices implements ServerInterceptor {
     private static final Metadata.Key<String> WORKER_HEADER = Metadata.Key.of("x-tiny-worker",Metadata.ASCII_STRING_MARSHALLER);
     private static final Context.Key<String> SESSION = Context.key("session");
     private static final Context.Key<String> WORKER = Context.key("worker");
+    private final Database db;
     private final OfficeStore office;
     private final TicketStore tickets;
     private final RoutingStore routing;
@@ -22,6 +23,7 @@ final class GrpcServices implements ServerInterceptor {
     private final String workerToken;
 
     GrpcServices(Database db, String workerToken) {
+        this.db=db;
         tickets=new TicketStore(db);
         office=new OfficeStore(db,tickets);
         routing=new RoutingStore(db,tickets);
@@ -39,6 +41,10 @@ final class GrpcServices implements ServerInterceptor {
 
     BindableService office() {
         return new OfficeRpcGrpc.OfficeRpcImplBase() {
+            @Override public void resolveOfficeSession(Empty r, StreamObserver<OfficeSession> response) {
+                respond(response, () -> db.tx(c -> OfficeSession.newBuilder()
+                    .setWorkspaceId(Access.require(c, SESSION.get(), Access.OFFICE).workspace().toString()).build()));
+            }
             @Override public void getOffice(Empty r, StreamObserver<Snapshot> response) {
                 respond(response,()->office.snapshot(SESSION.get()));
             }
