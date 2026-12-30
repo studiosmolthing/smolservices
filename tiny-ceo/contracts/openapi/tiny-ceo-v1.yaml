@@ -1,0 +1,480 @@
+openapi: 3.1.0
+info:
+  title: Tiny CEO developer API
+  version: 0.1.0
+  description: |
+    Documented REST interface for the isolated demo workspace; not a public deployment.
+    The same domain operations power the internal gRPC APIs.
+    First bootstrap an office session, then a customer session for ticket creation.
+    Mutations require JSON and X-Tiny-Request: 1. Secure HTTPS previews also require Origin to match the configured preview origin exactly.
+    Local HTTP development may omit Origin; if sent, it must match. The contract documents the initial core-state and ticket lifecycle slice.
+    Presence, settings and other later-phase fields or operations are not part of this version.
+    No cross-origin access, real email delivery or production credentials.
+    Mutations return 200, including supported idempotent retries.
+servers:
+  - url: /api/v1
+tags:
+  - name: Sessions
+  - name: Office
+  - name: Tickets
+security:
+  - OfficeCookie: []
+paths:
+  /guest-sessions:
+    post:
+      operationId: openGuestOffice
+      tags: [Sessions]
+      summary: Start or resume an isolated guest workspace
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        $ref: '#/components/requestBodies/Empty'
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /customer-sessions:
+    post:
+      operationId: openCustomerSession
+      tags: [Sessions]
+      summary: Start or resume a customer role in the current guest workspace
+      parameters:
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        $ref: '#/components/requestBodies/Empty'
+      responses:
+        '200':
+          $ref: '#/components/responses/Session'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /office:
+    get:
+      operationId: getOffice
+      tags: [Office]
+      summary: Read the current guest office, birbs and tickets
+      description: Bounded snapshot only; no cross-workspace data or customer contact details.
+      responses:
+        '200':
+          description: Current office
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Office'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /birbs:
+    post:
+      operationId: recruitBirb
+      tags: [Office]
+      summary: Recruit a birb with a caller-generated UUID
+      description: Retry the same UUID and content after a lost response; different content conflicts.
+      parameters:
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecruitRequest'
+            example: {birbId: '75c25b4e-04c4-4a8b-a724-064c5a4b32b2', name: Lulu, species: cockatiel, colour: lutino}
+      responses:
+        '200':
+          $ref: '#/components/responses/Birb'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /birbs/{birbId}/state:
+    patch:
+      operationId: changeBirbState
+      tags: [Office]
+      parameters:
+        - $ref: '#/components/parameters/BirbId'
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StateRequest'
+            example: {state: ONLINE, version: '1'}
+      responses:
+        '200':
+          $ref: '#/components/responses/Birb'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /tickets:
+    post:
+      operationId: createTicket
+      tags: [Tickets]
+      summary: Create a fictional customer ticket
+      security:
+        - CustomerCookie: []
+      parameters:
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Ticket'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /tickets/{ticketId}/accept:
+    post:
+      operationId: acceptOffer
+      tags: [Tickets]
+      summary: Accept a current routing offer
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Ticket'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /tickets/{ticketId}/messages:
+    post:
+      operationId: reply
+      tags: [Tickets]
+      summary: Add an assigned birb's message
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplyRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Ticket'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /tickets/{ticketId}/close:
+    post:
+      operationId: closeTicket
+      tags: [Tickets]
+      summary: Close the ticket and release reserved capacity
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/UnsafeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Ticket'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    OfficeCookie: {type: apiKey, in: cookie, name: tiny_office}
+    CustomerCookie: {type: apiKey, in: cookie, name: tiny_customer}
+  parameters:
+    UnsafeHeader:
+      name: X-Tiny-Request
+      in: header
+      required: true
+      schema: {type: string, enum: ['1']}
+    BirbId:
+      name: birbId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    TicketId:
+      name: ticketId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+  requestBodies:
+    Empty:
+      required: true
+      content:
+        application/json:
+          schema: {type: object, additionalProperties: false}
+  responses:
+    Session:
+      description: Session established; save the HttpOnly cookie
+      headers:
+        Set-Cookie:
+          schema: {type: string}
+          description: Opaque role session cookie, HttpOnly and SameSite=Strict; Secure on HTTPS.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [ok, workspaceId]
+            properties:
+              ok: {type: boolean, const: true}
+              workspaceId:
+                $ref: '#/components/schemas/Id'
+    Birb:
+      description: Current birb representation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Birb'
+    Ticket:
+      description: Current ticket representation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Ticket'
+    Error:
+      description: |
+        400 invalid request; 401 missing/expired session; 403 forbidden or unsafe request;
+        404 unknown resource; 409 stale version, duplicate ID conflict or invalid lifecycle state;
+        413 request too large; 429 demo limit reached; 500 operation unavailable.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+  schemas:
+    Id: {type: string, format: uuid}
+    IdOrEmpty:
+      description: Empty when no birb or offer is assigned.
+      anyOf:
+        - $ref: '#/components/schemas/Id'
+        - {type: string, const: ''}
+    Version:
+      description: Positive signed 64-bit integer encoded as decimal string; maximum 9223372036854775807.
+      type: string
+      pattern: '^[1-9][0-9]{0,18}$'
+    RecruitRequest:
+      type: object
+      additionalProperties: false
+      required: [birbId, name, species, colour]
+      properties:
+        birbId: {$ref: '#/components/schemas/Id'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        species: {type: string, enum: [cockatiel, lovebird, myna, crow]}
+        colour: {type: string, description: Valid colour for the selected species.}
+    StateRequest:
+      type: object
+      additionalProperties: false
+      required: [state, version]
+      properties:
+        state: {type: string, enum: [ONLINE, AWAY, OFFLINE]}
+        version: {$ref: '#/components/schemas/Version'}
+    TicketRequest:
+      type: object
+      additionalProperties: false
+      required: [ticketId, firstMessageId, channel, customerName, customerEmail, subject, message]
+      properties:
+        ticketId: {$ref: '#/components/schemas/Id'}
+        firstMessageId: {$ref: '#/components/schemas/Id'}
+        channel: {type: string, enum: [CHAT, EMAIL]}
+        customerName: {type: string, minLength: 1, maxLength: 80}
+        customerEmail:
+          type: string
+          maxLength: 255
+          pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[Tt][Ee][Ss][Tt]$'
+          example: demo@example.test
+        subject: {type: string, minLength: 1, maxLength: 255}
+        message: {type: string, minLength: 1, maxLength: 2000}
+    OfferRequest:
+      type: object
+      additionalProperties: false
+      required: [offerId, version]
+      properties:
+        offerId: {$ref: '#/components/schemas/Id'}
+        version: {$ref: '#/components/schemas/Version'}
+    ReplyRequest:
+      type: object
+      additionalProperties: false
+      required: [messageId, birbId, body]
+      properties:
+        messageId: {$ref: '#/components/schemas/Id'}
+        birbId: {$ref: '#/components/schemas/Id'}
+        body: {type: string, minLength: 1, maxLength: 2000}
+    VersionRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: {$ref: '#/components/schemas/Version'}
+    Office:
+      type: object
+      additionalProperties: false
+      required: [birbs, tickets]
+      properties:
+        birbs: {type: array, items: {$ref: '#/components/schemas/Birb'}}
+        tickets: {type: array, items: {$ref: '#/components/schemas/Ticket'}}
+    Birb:
+      type: object
+      additionalProperties: false
+      required: [id, name, species, colour, state, connected, room, x, y, version, chatUsed, emailUsed, chatMax, emailMax]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        species: {type: string}
+        colour: {type: string}
+        state: {type: string}
+        connected: {type: boolean}
+        room: {type: string}
+        x: {type: integer}
+        y: {type: integer}
+        version: {$ref: '#/components/schemas/Version'}
+        chatUsed: {type: integer, minimum: 0}
+        emailUsed: {type: integer, minimum: 0}
+        chatMax: {type: integer, minimum: 0}
+        emailMax: {type: integer, minimum: 0}
+    Ticket:
+      type: object
+      additionalProperties: false
+      required: [id, channel, status, routingPhase, subject, birbId, offerId, offeredBirbId, version, messages]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        channel: {type: string, enum: [CHAT, EMAIL]}
+        status: {type: string, enum: [NEW, OPEN, PENDING, CLOSED]}
+        routingPhase: {type: string, enum: [QUEUED, OFFERED, ASSIGNED, NONE]}
+        subject: {type: string}
+        birbId: {$ref: '#/components/schemas/IdOrEmpty'}
+        offerId: {$ref: '#/components/schemas/IdOrEmpty'}
+        offeredBirbId: {$ref: '#/components/schemas/IdOrEmpty'}
+        version: {$ref: '#/components/schemas/Version'}
+        messages: {type: array, items: {$ref: '#/components/schemas/Message'}}
+    Message:
+      type: object
+      additionalProperties: false
+      required: [id, sender, body]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        sender: {type: string, enum: [CUSTOMER, BIRB]}
+        body: {type: string}

@@ -8,7 +8,7 @@ Java / Vert.x business operations and private gRPC. MySQL remains the source of 
 - Round-robin cursor advances on each reservation. Worker invokes a bounded drain; no Kafka publication yet. Each change saves its event in the SQL outbox for eventual CDC.
 - Core states remain fixed, with optional custom states. Away birbs receive asynchronous email, not chat. Offline birbs receive neither. Desk overflow opens annex/studio.
 - Private preview limits per workspace: 24 birbs, 200 tickets, 100 messages per ticket, 2,000 characters per message and 750,000 UTF-8 message bytes total. This bounds the current single-snapshot API. Customer email must end in `.test`; no real email is sent.
-- CEO login, public read-only CEO office, channel conversion, pagination, WebSocket and public REST resource API are planned for later phases.
+- CEO login, public read-only CEO office, channel conversion, pagination, WebSocket and developer REST expansion are planned for later phases.
 
 ## Virtual presence
 
@@ -28,3 +28,5 @@ Java / Vert.x business operations and private gRPC. MySQL remains the source of 
 ## Tests
 
 Unit tests validate inputs, UUIDs, version checks and UTF-8 budgets. Run the MySQL-backed integration tests against a disposable schema by providing `DB_TEST_URL`, `DB_TEST_USER`, `DB_TEST_PASSWORD` during Maven tests. They cover real migrations, race-safe routing, capacity, retries, message-ID conflicts, snapshot limits, guest isolation, deterministic presence deadlines, independent heartbeats, chat inactivity, custom state lifecycle and policy constraints.
+
+Developer REST API: [OpenAPI contract and curl walkthrough](../contracts/openapi/README.md). The initial private contract exposes core-state and ticket operations; richer settings and presence are GraphQL/gRPC in this phase.
