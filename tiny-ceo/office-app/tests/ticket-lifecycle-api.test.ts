@@ -46,3 +46,20 @@ test('end chat, convert and status change retain actual returned lifecycle statu
   operation='convertTicket';assert.equal((await api.convertTicket(ticket)).channel,'EMAIL');
   operation='changeTicketStatus';assert.equal((await api.changeTicketStatus(ticket,'PENDING')).status,'PENDING');
 });
+
+test('customer recovery queries by opaque ID and preserves definitive null versus transport failure',async t=>{
+  let result:unknown={data:{customerTicket:ticket}};
+  t.mock.method(globalThis,'fetch',async(path:string,request:RequestInit)=>{
+    assert.equal(path,'/graphql');
+    assert.equal(request.credentials,'same-origin');
+    const body=JSON.parse(request.body as string);
+    assert.match(body.query,/customerTicket\(ticketId:\$ticketId\)/);
+    assert.deepEqual(body.variables,{ticketId:ticket.id});
+    return Response.json(result);
+  });
+  assert.deepEqual(await api.customerTicket(ticket.id),ticket);
+  result={data:{customerTicket:null}};
+  assert.equal(await api.customerTicket(ticket.id),null);
+  result={errors:[{message:'Session expired. Refresh the office.'}]};
+  await assert.rejects(api.customerTicket(ticket.id),/Session expired/);
+});

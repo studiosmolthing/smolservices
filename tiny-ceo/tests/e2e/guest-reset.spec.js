@@ -49,6 +49,7 @@ test('confirmed public reset replaces office and conversation once without touch
     await page.getByRole('button',{name:/Ask a birb/}).click();
     await expect(chat.getByPlaceholder('Your display name')).toBeVisible();
     await expect(chat).not.toContainText('Old seed question');
+    expect(await page.evaluate(()=>sessionStorage.getItem('tiny-ceo.customer-ticket'))).toBeNull();
     await chat.getByRole('button',{name:'Close chat window'}).click();
     await visitor.reload();await ready(visitor);
     await expect(visitor.locator('.birb-card')).toContainText('Other visitor birb');

@@ -7,6 +7,8 @@ import com.tinyceo.contracts.UpdateAppearanceRequest;
 import com.tinyceo.contracts.BirbRemoval;
 import com.tinyceo.contracts.RemoveBirbRequest;
 import com.tinyceo.contracts.CustomerReplyRequest;
+import com.tinyceo.contracts.CustomerTicketRequest;
+import com.tinyceo.contracts.CustomerTicketResult;
 import com.tinyceo.contracts.CloseRequest;
 import com.tinyceo.contracts.EndChatRequest;
 import com.tinyceo.contracts.CreateStateRequest;
@@ -166,6 +168,25 @@ final class GatewayContractTest {
     }
 
     @Test
+    void customerTicketLookupUsesBothRolesAndReturnsNullForUnavailableTicket() throws Exception {
+        var request=CustomerTicketRequest.newBuilder().setTicketId("ticket-1").build();
+        var result=CustomerTicketResult.newBuilder().setTicket(Ticket.newBuilder().setId("ticket-1")).build();
+        var query="{ customerTicket(ticketId:\"ticket-1\") { id } }";
+        var found=schema("tinyceo.v1.TicketRpc/GetCustomerTicket",CUSTOMER,result,request)
+            .execute(request(query,OFFICE,CUSTOMER));
+        assertTrue(found.getErrors().isEmpty(),found.getErrors().toString());
+        assertEquals(Map.of("customerTicket",Map.of("id","ticket-1")),found.getData());
+        var missing=schema("tinyceo.v1.TicketRpc/GetCustomerTicket",CUSTOMER,CustomerTicketResult.getDefaultInstance(),request)
+            .execute(request(query,OFFICE,CUSTOMER));
+        assertTrue(missing.getErrors().isEmpty(),missing.getErrors().toString());
+        Map<String,Object> data=missing.getData();
+        assertTrue(data.containsKey("customerTicket"));assertNull(data.get("customerTicket"));
+        var noCall=schema("must-not-call","must-not-send",null);
+        assertFalse(noCall.execute(request(query,OFFICE,null)).getErrors().isEmpty());
+        assertFalse(noCall.execute(request(query,null,CUSTOMER)).getErrors().isEmpty());
+    }
+
+    @Test
     void rejectsMissingOrWrongScopeWithoutCallingPlatform() throws Exception {
         var schema = schema("must-not-call", "must-not-send", null);
         var noOffice = schema.execute(request("{ office { birbs { id } } }", null, CUSTOMER));
@@ -205,6 +226,8 @@ final class GatewayContractTest {
                     @Override public void start(Listener<RespT> listener, Metadata headers) {
                         this.listener = listener;
                         assertEquals(expectedToken, headers.get(Metadata.Key.of("x-tiny-session", Metadata.ASCII_STRING_MARSHALLER)));
+                        if(expectedMethod.endsWith("/GetCustomerTicket"))assertEquals(OFFICE,
+                            headers.get(Metadata.Key.of("x-tiny-office-session",Metadata.ASCII_STRING_MARSHALLER)));
                     }
                     @Override public void request(int count) {}
                     @Override public void cancel(String message, Throwable cause) {}

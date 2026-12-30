@@ -113,6 +113,11 @@ export const api = {
       updatePolicies(chatLimit:$chatLimit,emailLimit:$emailLimit,idleSeconds:$idleSeconds,disconnectSeconds:$disconnectSeconds,idleStateId:$idleStateId,disconnectStateId:$disconnectStateId,version:$version,convertEnabled:$convertEnabled,endChatMode:$endChatMode) { ${policyFields} }
     }`, input, AbortSignal.timeout(15000))).updatePolicies;
   },
+  async customerTicket(ticketId:string):Promise<Ticket|null> {
+    return (await graph<{customerTicket:Ticket|null}>(`query($ticketId:ID!) {
+      customerTicket(ticketId:$ticketId) { ${ticketFields} }
+    }`,{ticketId},AbortSignal.timeout(15000))).customerTicket;
+  },
   async createTicket(input: NewTicket) {
     return (await graph<{createTicket: Ticket}>(`mutation($ticketId:ID!,$firstMessageId:ID!,$channel:String!,$customerName:String!,$customerEmail:String!,$subject:String!,$message:String!) {
       createTicket(ticketId:$ticketId,firstMessageId:$firstMessageId,channel:$channel,customerName:$customerName,customerEmail:$customerEmail,subject:$subject,message:$message) { ${ticketFields} }

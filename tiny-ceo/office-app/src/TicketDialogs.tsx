@@ -6,6 +6,7 @@ import {StateBadge} from './StateBadge';
 import {PresenceControls} from './PresenceControls';
 import {titleCase} from './model';
 import {MessageTimestamp} from './MessageTimestamp';
+import {readTicketHint,saveTicketHint,clearTicketHint} from './customer-recovery';
 import {canChangeTicketStatus,canConvertTicket,canCustomerReply,canEndChat,isClosed,latestTicket,messageName,ticketRoutingLabel,captureTicketConfirmation,matchesTicketConfirmation,captureEndChat,matchesEndChat,type TicketConfirmation,type EndChatConfirmation} from './ticket-model';
 
 type ActionProps={mutate:<T>(action:()=>Promise<T>)=>Promise<T|undefined>;busy:boolean;disabled:boolean;error?:string};
@@ -77,18 +78,47 @@ export function InboxDialog({birb,tickets,birbs,availableStates,policy,onClose,m
     </div>
   </Modal>;
 }
-type AskProps=ActionProps&{tickets:Ticket[];policy?:PolicySettings;onClose:()=>void};
-export function AskBirb({tickets,policy,onClose,mutate,busy,disabled,error}:AskProps) {
+type AskProps=ActionProps&{tickets:Ticket[];policy?:PolicySettings;active:boolean;onClose:()=>void};
+export function AskBirb({tickets,policy,active,onClose,mutate,busy,disabled,error}:AskProps) {
   const [channel,setChannel]=useState<Channel>('CHAT'),[name,setName]=useState(''),[email,setEmail]=useState('visitor@example.test'),[subject,setSubject]=useState(''),[message,setMessage]=useState('');
   const [created,setCreated]=useState<Ticket>(),[followup,setFollowup]=useState(''),[endConfirm,setEndConfirm]=useState<EndChatConfirmation>();
   const ids=useRef({ticketId:crypto.randomUUID(),firstMessageId:crypto.randomUUID()});
   const followupId=useRef(crypto.randomUUID());
-  const ticket=latestTicket(tickets.find(t=>t.id===created?.id),created);
+  const [restoreId,setRestoreId]=useState(readTicketHint);
+  const [restoreState,setRestoreState]=useState<'waiting'|'checking'|'missing'|'error'>('waiting');
+  const [retryRestore,setRetryRestore]=useState(0);
+  const [confirmStartNew,setConfirmStartNew]=useState(false);
+  // A hint is not authentication. Recover only from a scoped server read.
+  useEffect(()=>{
+    if(!restoreId||!active||disabled||busy)return;
+    let cancelled=false;
+    setRestoreState('checking');
+    api.customerTicket(restoreId).then(found=>{
+      if(cancelled)return;
+      if(found&&found.id===restoreId){
+        setConfirmStartNew(false);setCreated(found);setRestoreId(undefined);
+      }
+      else setRestoreState('missing');
+    }).catch(()=>{if(!cancelled)setRestoreState('error');});
+    return ()=>{cancelled=true;};
+  },[restoreId,active,disabled,busy,retryRestore]);
+  // The current OFFICE snapshot must still contain the authorized ticket. A reconnect
+  // can replace the guest session; never display private data from its old workspace.
+  const current=tickets.find(t=>t.id===created?.id);
+  const ticket=restoreId||disabled||!current?undefined:latestTicket(current,created);
   async function submit(e:FormEvent) {
     e.preventDefault();
     const data:NewTicket={...ids.current,channel,customerName:name.trim(),customerEmail:email.trim(),subject:subject.trim(),message:message.trim()};
+    if(disabled||busy||restoreId)return;
+    // Persist the opaque ID before the request: a committed ticket may outlive its HTTP response.
+    saveTicketHint(data.ticketId);
     const result=await mutate(async()=>{await api.initCustomer();return api.createTicket(data);});
     if(result)setCreated(result);
+    else{
+      // Never retain the unsent body for a hidden mutation retry. Only authorize a fresh read.
+      setMessage('');setSubject('');setName('');setEmail('visitor@example.test');
+      setRestoreState('waiting');setRestoreId(data.ticketId);
+    }
   }
   async function sendFollowup(e:FormEvent){
     e.preventDefault();if(!ticket||!followup.trim()||!canCustomerReply(ticket))return;
@@ -102,14 +132,29 @@ export function AskBirb({tickets,policy,onClose,mutate,busy,disabled,error}:AskP
     if(result){setCreated(result);setEndConfirm(undefined);setFollowup('');followupId.current=crypto.randomUUID();}
   }
   function reset(){
+    clearTicketHint();setConfirmStartNew(false);setRestoreId(undefined);setRestoreState('waiting');
     setCreated(undefined);setMessage('');setFollowup('');setSubject('');setEndConfirm(undefined);
     ids.current={ticketId:crypto.randomUUID(),firstMessageId:crypto.randomUUID()};followupId.current=crypto.randomUUID();
   }
   const converts=endConfirm?.mode==='CONVERT';
+  const startNewControl=confirmStartNew?<div className="ticket-confirm">
+    <p>The original request may already exist or still be processing. Starting a different request could create a duplicate. It will not delete or close the previous request.</p>
+    <div className="form-actions"><button disabled={busy} onClick={()=>setConfirmStartNew(false)}>Cancel</button><button className="primary" disabled={busy} onClick={reset}>Confirm start new</button></div>
+  </div>:<button className="secondary" disabled={busy} onClick={()=>setConfirmStartNew(true)}>Start a new request</button>;
   return <section role="region" aria-label="Ask a Birb" className="customer-chat">
     <div className="window-header"><span>🐤 Ask a Birb</span><button className="icon-button" aria-label="Close chat window" title="Minimise chat (keeps it active)" onClick={onClose}>×</button></div>
     {error&&<p className="dialog-error" role="alert">{error}</p>}
-    {ticket?<div className="chat-content"><div className="chat-ticket-head"><h3>{ticket.subject}</h3><TicketBadge ticket={ticket}/></div><div className="ticket-meta"><ChannelBadge ticket={ticket}/><small>{ticketRoutingLabel(ticket)}</small></div>
+    {restoreId?<div className="dialog-form">
+      <p role="status">{disabled?'Reconnect to restore your request.':restoreState==='missing'?'No saved request was found yet. It may still be processing.':restoreState==='error'?'Could not restore your request. Try again.':'Restoring your request…'}</p>
+      {(restoreState==='missing'||restoreState==='error')&&<p className="muted">Recovery needs the original valid customer session. If it has expired, the previous conversation cannot be recovered here. You may start a new request instead.</p>}
+      {(restoreState==='missing'||restoreState==='error'||disabled)&&<div className="form-actions">
+        <button className="secondary" disabled={disabled||busy} onClick={()=>{setRestoreState('waiting');setRetryRestore(n=>n+1);}}>Retry restore</button>
+        {startNewControl}
+      </div>}
+    </div>:created&&!ticket?<div className="dialog-form">
+      <p role="status">{disabled?'Reconnect to view your request.':'Waiting to sync your request in this office.'}</p>
+      <div className="form-actions"><button className="secondary" disabled={busy||disabled} onClick={()=>{setRestoreState('waiting');setRestoreId(created.id);setCreated(undefined);}}>Retry restore</button>{startNewControl}</div>
+    </div>:ticket?<div className="chat-content"><div className="chat-ticket-head"><h3>{ticket.subject}</h3><TicketBadge ticket={ticket}/></div><div className="ticket-meta"><ChannelBadge ticket={ticket}/><small>{ticketRoutingLabel(ticket)}</small></div>
       <MessageList key={ticket.id} messages={ticket.messages} customer/>
       {isClosed(ticket)?<p className="closed">Thanks for visiting! Your ticket has been closed.</p>:ticket.channel==='CHAT'&&!ticket.chatActive?<p className="muted">This chat is inactive. Send a message to resume it.</p>:ticket.retryPaused?<p className="muted">Our birbs missed a few offers. We're waiting for availability.</p>:<p className="muted">{ticket.routingPhase==='QUEUED'?'Waiting for an available birb…':ticket.routingPhase==='OFFERED'?'A birb is checking your ticket…':'Your birb will reply here.'}</p>}
       {canCustomerReply(ticket)&&<form className="customer-reply" onSubmit={sendFollowup}><label htmlFor="customer-reply">Your reply</label><textarea id="customer-reply" rows={2} maxLength={2000} required value={followup} onChange={e=>setFollowup(e.target.value)} placeholder={ticket.channel==='CHAT'?'Type your message…':'Add a follow-up…'}/><small className="muted">Use fictional demo details only.</small><button className="primary full-width" disabled={busy||disabled||!followup.trim()}>Send follow-up</button></form>}

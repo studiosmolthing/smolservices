@@ -19,6 +19,7 @@ import java.util.function.Function;
 
 final class PlatformResolvers {
     private static final Metadata.Key<String> SESSION = Metadata.Key.of("x-tiny-session", Metadata.ASCII_STRING_MARSHALLER);
+    private static final Metadata.Key<String> OFFICE_SESSION = Metadata.Key.of("x-tiny-office-session",Metadata.ASCII_STRING_MARSHALLER);
     private final Channel channel;
 
     PlatformResolvers(Channel channel) {
@@ -28,7 +29,8 @@ final class PlatformResolvers {
     RuntimeWiring wiring() {
         return RuntimeWiring.newRuntimeWiring()
             .type(TypeRuntimeWiring.newTypeWiring("Query")
-                .dataFetcher("office", protect(false, e -> snapshot(office(e).getOffice(Empty.getDefaultInstance())))))
+                .dataFetcher("office", protect(false, e -> snapshot(office(e).getOffice(Empty.getDefaultInstance()))))
+                .dataFetcher("customerTicket",protect(true,this::customerTicket)))
             .type(TypeRuntimeWiring.newTypeWiring("Mutation")
                 .dataFetcher("recruitBirb", protect(false, e -> birb(office(e).recruitBirb(
                     RecruitRequest.newBuilder().setBirbId(arg(e, "birbId"))
@@ -87,6 +89,18 @@ final class PlatformResolvers {
                     CloseRequest.newBuilder().setTicketId(arg(e, "ticketId"))
                         .setExpectedVersion(version(e)).build())))))
             .build();
+    }
+
+    private Object customerTicket(DataFetchingEnvironment e) {
+        String officeToken=token(e,false);
+        if(officeToken==null)throw Status.UNAUTHENTICATED.asRuntimeException();
+        var credentials=session(token(e,true));
+        credentials.put(OFFICE_SESSION,officeToken);
+        var response=TicketRpcGrpc.newBlockingStub(channel)
+            .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(credentials))
+            .withDeadlineAfter(4,TimeUnit.SECONDS)
+            .getCustomerTicket(CustomerTicketRequest.newBuilder().setTicketId(arg(e,"ticketId")).build());
+        return response.hasTicket()?ticket(response.getTicket()):null;
     }
 
     private OfficeRpcGrpc.OfficeRpcBlockingStub office(DataFetchingEnvironment e) {

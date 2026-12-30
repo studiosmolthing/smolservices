@@ -10,6 +10,7 @@ import {PresenceControls} from './PresenceControls';
 import {SettingsDialog} from './SettingsDialog';
 import {api} from './api';
 import {resetGuestOffice} from './guest-reset';
+import {clearTicketHint} from './customer-recovery';
 import {THEME_COLORS,appearancePalette,appearanceRequest,displayedAppearance,fromAppearance,readLocalAppearance,writeLocalAppearance,type AppearancePreference} from './appearance-model';
 import {StateBadge} from './StateBadge';
 import {titleCase} from './model';
@@ -69,7 +70,7 @@ function App() {
     const result=await resetGuestOffice();
     if(result.kind==='reload'){
       // Clear all in-memory workspace state and bootstrap from the rotated cookie.
-      window.location.reload();
+      clearTicketHint();window.location.reload();
       return;
     }
     setResetError(result.message);setSettings(false);setResetting(false);
@@ -109,7 +110,7 @@ function App() {
     </main>
     <button className="chat-launcher" onClick={()=>setChat(s=>!s)} aria-expanded={chat}><Sprite species="cockatiel" colour="lutino" size={51}/><span><strong>Ask a birb</strong><small>{chat?'Close chat':'Need help?'}</small></span><span className="chat-sparkle" aria-hidden="true">✦</span></button>
     {/* Keep the current customer conversation while the launcher is collapsed. */}
-    <div hidden={!chat}><AskBirb tickets={tickets} policy={snapshot?.settings.policies} onClose={()=>setChat(false)} mutate={mutate} busy={busy} disabled={disabled} error={error}/></div>
+    <div hidden={!chat}><AskBirb active={chat} tickets={tickets} policy={snapshot?.settings.policies} onClose={()=>setChat(false)} mutate={mutate} busy={busy} disabled={disabled} error={error}/></div>
     {recruit&&<RecruitDialog onClose={()=>setRecruit(false)} onDone={b=>{setRoom(roomKey(b.room));setRecruitmentId(b.id);setRecruit(false);}} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} availableStates={availableStates} policy={snapshot?.settings.policies} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {managedBird&&<BirbProfileDialog key={managedBird.id} birb={managedBird} onClose={()=>setManageId(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}

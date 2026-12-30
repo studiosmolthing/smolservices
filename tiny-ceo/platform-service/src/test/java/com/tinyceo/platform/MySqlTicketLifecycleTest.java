@@ -103,6 +103,28 @@ final class MySqlTicketLifecycleTest {
         assertThrows(StatusRuntimeException.class,()->f.customerReply(ended,id(),"Cannot reopen terminal ticket"));
     }
 
+    @Test void customerTicketLookupRequiresBothCurrentRolesAndHidesOtherTickets() throws Exception {
+        Fixture f=fixture();
+        Ticket created=f.create("CHAT");
+        var request=CustomerTicketRequest.newBuilder().setTicketId(created.getId()).build();
+        assertEquals(created,f.tickets.getCustomerTicket(f.customerToken,f.officeToken,request).getTicket());
+        var wrongId=CustomerTicketRequest.newBuilder().setTicketId(id()).build();
+        assertFalse(f.tickets.getCustomerTicket(f.customerToken,f.officeToken,wrongId).hasTicket());
+        Access access=new Access(f.db);
+        Access.Session outsider=access.guest(null);
+        String otherCustomer=access.customer(outsider.token(),null).token();
+        assertFalse(f.tickets.getCustomerTicket(otherCustomer,outsider.token(),request).hasTicket());
+        assertEquals(Status.Code.PERMISSION_DENIED,assertThrows(StatusRuntimeException.class,()->
+            f.tickets.getCustomerTicket(f.customerToken,outsider.token(),request)).getStatus().getCode());
+        assertEquals(Status.Code.UNAUTHENTICATED,assertThrows(StatusRuntimeException.class,()->
+            f.tickets.getCustomerTicket(f.officeToken,f.officeToken,request)).getStatus().getCode());
+        assertEquals(Status.Code.UNAUTHENTICATED,assertThrows(StatusRuntimeException.class,()->
+            f.tickets.getCustomerTicket(f.customerToken,null,request)).getStatus().getCode());
+        access.resetGuest(f.officeToken);
+        assertEquals(Status.Code.UNAUTHENTICATED,assertThrows(StatusRuntimeException.class,()->
+            f.tickets.getCustomerTicket(f.customerToken,f.officeToken,request)).getStatus().getCode());
+    }
+
     @Test void conversionUsesPolicyReleasesOnceAndRetainsHistory() throws Exception {
         Fixture f=fixture();
         Birb birb=f.online(f.recruit("Lulu"));
