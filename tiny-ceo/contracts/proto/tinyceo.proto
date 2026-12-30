@@ -15,7 +15,8 @@ message PolicySettings {
   string idle_state_id = 5; string disconnect_state_id = 6; int64 version = 7;
   bool convert_enabled = 8; string end_chat_mode = 9;
 }
-message OfficeSettings { repeated StateDefinition states = 1; PolicySettings policies = 2; }
+message AppearanceSettings { string theme = 1; string accent_color = 2; int64 version = 3; }
+message OfficeSettings { repeated StateDefinition states = 1; PolicySettings policies = 2; AppearanceSettings appearance = 3; }
 message Snapshot { repeated Birb birbs = 1; repeated Ticket tickets = 2; OfficeSettings settings = 3; }
 message RecruitRequest { string birb_id = 1; string name = 2; string species = 3; string colour = 4; }
 message EditBirbRequest { string birb_id = 1; string name = 2; string species = 3; string colour = 4; int64 expected_version = 5; }
@@ -38,6 +39,7 @@ message UpdatePoliciesRequest {
   string idle_state_id = 5; string disconnect_state_id = 6; int64 expected_version = 7;
   optional bool convert_enabled = 8; optional string end_chat_mode = 9;
 }
+message UpdateAppearanceRequest { string theme = 1; string accent_color = 2; int64 expected_version = 3; }
 message TicketRequest { string ticket_id = 1; string first_message_id = 2; string channel = 3; string customer_name = 4; string customer_email = 5; string subject = 6; string message = 7; }
 message ReplyRequest { string ticket_id = 1; string message_id = 2; string birb_id = 3; string body = 4; }
 message CustomerReplyRequest { string ticket_id = 1; string message_id = 2; string body = 3; }
@@ -52,6 +54,7 @@ service OfficeRpc { rpc GetOffice(Empty) returns (Snapshot); rpc RecruitBirb(Rec
   rpc UpdateState(UpdateStateRequest) returns (StateDefinition);
   rpc DeleteState(DeleteStateRequest) returns (OfficeSettings);
   rpc UpdatePolicies(UpdatePoliciesRequest) returns (PolicySettings);
+  rpc UpdateAppearance(UpdateAppearanceRequest) returns (AppearanceSettings);
 }
 service TicketRpc { rpc CreateTicket(TicketRequest) returns (Ticket); rpc Reply(ReplyRequest) returns (Ticket); rpc AcceptOffer(OfferRequest) returns (Ticket); rpc Close(CloseRequest) returns (Ticket);
   rpc CustomerReply(CustomerReplyRequest) returns (Ticket);

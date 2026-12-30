@@ -1,6 +1,8 @@
 package com.tinyceo.gateway;
 
 import com.tinyceo.contracts.Birb;
+import com.tinyceo.contracts.AppearanceSettings;
+import com.tinyceo.contracts.UpdateAppearanceRequest;
 import com.tinyceo.contracts.BirbRemoval;
 import com.tinyceo.contracts.RemoveBirbRequest;
 import com.tinyceo.contracts.CustomerReplyRequest;
@@ -109,6 +111,24 @@ final class GatewayContractTest {
             """,OFFICE,CUSTOMER));
         assertTrue(updated.getErrors().isEmpty(),updated.getErrors().toString());
         assertEquals(Map.of("updatePolicies",Map.of("chatLimit",3,"disconnectSeconds",0,"version","2")),updated.getData());
+    }
+
+    @Test
+    void appearanceUsesOfficeSessionAndDecimalVersion() throws Exception {
+        var saved=AppearanceSettings.newBuilder().setTheme("DARK").setAccentColor("#829BB5").setVersion(2).build();
+        var snapshot=Snapshot.newBuilder().setSettings(OfficeSettings.newBuilder().setAppearance(saved)).build();
+        var query=schema("tinyceo.v1.OfficeRpc/GetOffice",OFFICE,snapshot);
+        var queried=query.execute(request("{ office { settings { appearance { theme accentColor version } } } }",OFFICE,CUSTOMER));
+        assertTrue(queried.getErrors().isEmpty(),queried.getErrors().toString());
+        var expected=Map.of("theme","DARK","accentColor","#829BB5","version","2");
+        assertEquals(Map.of("office",Map.of("settings",Map.of("appearance",expected))),queried.getData());
+        var update=schema("tinyceo.v1.OfficeRpc/UpdateAppearance",OFFICE,saved,
+            UpdateAppearanceRequest.newBuilder().setTheme("DARK").setAccentColor("#829BB5").setExpectedVersion(1).build());
+        var result=update.execute(request("""
+            mutation { updateAppearance(theme:"DARK",accentColor:"#829BB5",version:"1") { theme accentColor version } }
+            """,OFFICE,CUSTOMER));
+        assertTrue(result.getErrors().isEmpty(),result.getErrors().toString());
+        assertEquals(Map.of("updateAppearance",expected),result.getData());
     }
 
     @Test

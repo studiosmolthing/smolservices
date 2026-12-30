@@ -3,7 +3,8 @@ type ChatMessage { id: ID!, sender: String!, body: String!, senderName: String! 
 type Ticket { id: ID!, channel: String!, status: String!, routingPhase: String!, subject: String!, birbId: String!, offerId: String!, offeredBirbId: String!, version: String!, messages: [ChatMessage!]!, chatActive: Boolean!, retryPaused: Boolean!, assigneeName: String! }
 type StateDefinition { id: ID!, name: String!, colour: String!, core: Boolean!, chatEligible: Boolean!, emailEligible: Boolean!, destination: String!, version: String! }
 type PolicySettings { chatLimit: Int!, emailLimit: Int!, idleSeconds: Int!, disconnectSeconds: Int!, idleStateId: String!, disconnectStateId: String!, version: String!, convertEnabled: Boolean!, endChatMode: String! }
-type OfficeSettings { states: [StateDefinition!]!, policies: PolicySettings! }
+type AppearanceSettings { theme: String!, accentColor: String!, version: String! }
+type OfficeSettings { states: [StateDefinition!]!, policies: PolicySettings!, appearance: AppearanceSettings! }
 type Snapshot { birbs: [Birb!]!, tickets: [Ticket!]!, settings: OfficeSettings! }
 type BirbRemoval { id: ID!, version: String! }
 type Query { office: Snapshot! }
@@ -17,6 +18,7 @@ type Mutation {
  createState(stateId: ID!, name: String!, colour: String!, chatEligible: Boolean!, emailEligible: Boolean!, destination: String!): StateDefinition!
  updateState(stateId: ID!, name: String!, colour: String!, chatEligible: Boolean!, emailEligible: Boolean!, destination: String!, version: String!): StateDefinition!
  deleteState(stateId: ID!, version: String!): OfficeSettings!
+ updateAppearance(theme: String!, accentColor: String!, version: String!): AppearanceSettings!
  updatePolicies(chatLimit: Int!, emailLimit: Int!, idleSeconds: Int!, disconnectSeconds: Int!, idleStateId: String!, disconnectStateId: String!, version: String!, convertEnabled: Boolean, endChatMode: String): PolicySettings!
  createTicket(ticketId: ID!, firstMessageId: ID!, channel: String!, customerName: String!, customerEmail: String!, subject: String!, message: String!): Ticket!
  reply(ticketId: ID!, messageId: ID!, birbId: ID!, body: String!): Ticket!

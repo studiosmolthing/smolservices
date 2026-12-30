@@ -33,7 +33,7 @@ final class SettingsStore {
                 ORDER BY CASE WHEN is_core AND name='ONLINE' THEN 0 WHEN is_core AND name='AWAY' THEN 1
                     WHEN is_core AND name='OFFLINE' THEN 2 ELSE 3 END,created_at,state_id
                 """,SettingsStore::state,workspace))
-            .setPolicies(policy(c,workspace)).build();
+            .setPolicies(policy(c,workspace)).setAppearance(appearance(c,workspace)).build();
     }
 
     StateDefinition create(String session,CreateStateRequest r) {
@@ -170,6 +170,31 @@ final class SettingsStore {
             event(c,workspace,workspace,"settings",before.getVersion()+1,"SETTINGS_POLICIES_UPDATED");
             return policy(c,workspace);
         });
+    }
+
+    AppearanceSettings updateAppearance(String session,UpdateAppearanceRequest r) {
+        String theme=choice(r.getTheme(),Set.of("LIGHT","BRIGHT","DARK"),"theme");
+        if(!r.getAccentColor().matches("#[0-9a-fA-F]{6}"))
+            throw Status.INVALID_ARGUMENT.withDescription("Accent colour must be #RRGGBB").asRuntimeException();
+        String accent=r.getAccentColor().toUpperCase(Locale.ROOT);
+        return db.tx(c->{
+            UUID workspace=require(c,session,OFFICE).workspace();
+            lockWorkspace(c,workspace);
+            AppearanceSettings before=appearance(c,workspace);
+            version(r.getExpectedVersion(),before.getVersion());
+            if(theme.equals(before.getTheme()) && accent.equals(before.getAccentColor()))return before;
+            execute(c,"UPDATE appearance SET theme=?,accent_color=?,version=version+1 WHERE workspace_id=?",
+                theme,accent,workspace);
+            event(c,workspace,workspace,"settings",before.getVersion()+1,"SETTINGS_APPEARANCE_UPDATED");
+            return appearance(c,workspace);
+        });
+    }
+
+    private static AppearanceSettings appearance(Connection c,UUID workspace) throws SQLException {
+        return exists(one(c,"SELECT theme,accent_color,version FROM appearance WHERE workspace_id=?",
+            row->AppearanceSettings.newBuilder().setTheme(row.getString("theme"))
+                .setAccentColor(row.getString("accent_color")).setVersion(row.getLong("version")).build(),workspace),
+            "Appearance unavailable");
     }
 
     static String normalizeName(String input) {

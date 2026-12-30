@@ -10,4 +10,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/005-ticket-lifecycle.sql
   - include:
+      file: db/changelog/006-appearance.sql
+  - include:
       file: db/changelog/090-expired-demo-cleanup.sql
