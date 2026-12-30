@@ -3,19 +3,21 @@ export type Birb = {
   connected: boolean; atDesk: boolean; idleDueAt?:string; disconnectDueAt?:string; room: string; x: number; y: number; version: string;
   chatUsed: number; emailUsed: number; chatMax: number; emailMax: number;
 };
-export type ChatMessage = { id: string; sender: string; body: string };
+export type BirbRemoval = {id:string;version:string};
+export type ChatMessage = { id: string; sender: string; senderName:string; body: string };
 export type Ticket = {
   id: string; channel: string; chatActive: boolean; retryPaused:boolean; status: string; routingPhase: string; subject: string;
-  birbId: string; offerId: string; offeredBirbId: string; version: string; messages: ChatMessage[];
+  birbId: string; assigneeName:string; offerId: string; offeredBirbId: string; version: string; messages: ChatMessage[];
 };
 export type StateDefinition = {
   id: string; name: string; colour: string; core: boolean;
   chatEligible: boolean; emailEligible: boolean; destination: string; version: string;
 };
 export type StateInput = Pick<StateDefinition,'id'|'name'|'colour'|'chatEligible'|'emailEligible'|'destination'>;
+export type EndChatMode = 'CLOSE' | 'CONVERT';
 export type PolicySettings = {
   chatLimit: number; emailLimit: number; idleSeconds: number; disconnectSeconds: number;
-  idleStateId: string; disconnectStateId: string; version: string;
+  idleStateId: string; disconnectStateId: string; convertEnabled:boolean; endChatMode:EndChatMode; version: string;
 };
 export type OfficeSettings = {states: StateDefinition[]; policies: PolicySettings};
 export type Snapshot = { birbs: Birb[]; tickets: Ticket[]; settings: OfficeSettings };
@@ -26,9 +28,9 @@ export type NewTicket = {
 };
 const birbFields = 'id name species colour state connected atDesk idleDueAt disconnectDueAt room x y version chatUsed emailUsed chatMax emailMax';
 const stateFields = 'id name colour core chatEligible emailEligible destination version';
-const policyFields = 'chatLimit emailLimit idleSeconds disconnectSeconds idleStateId disconnectStateId version';
+const policyFields = 'chatLimit emailLimit idleSeconds disconnectSeconds idleStateId disconnectStateId convertEnabled endChatMode version';
 const settingsFields = `states { ${stateFields} } policies { ${policyFields} }`;
-const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId offerId offeredBirbId version messages { id sender body }';
+const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId assigneeName offerId offeredBirbId version messages { id sender senderName body }';
 async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch(path, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
@@ -56,6 +58,16 @@ export const api = {
     return (await graph<{recruitBirb: Birb}>(`mutation($birbId:ID!, $name:String!, $species:String!, $colour:String!) {
       recruitBirb(birbId:$birbId, name:$name, species:$species, colour:$colour) { ${birbFields} }
     }`, {birbId, name, species, colour}, AbortSignal.timeout(15000))).recruitBirb;
+  },
+  async editBirb(birb: Birb,name:string,species:string,colour:string) {
+    return (await graph<{editBirb: Birb}>(`mutation($birbId:ID!,$name:String!,$species:String!,$colour:String!,$version:String!) {
+      editBirb(birbId:$birbId,name:$name,species:$species,colour:$colour,version:$version) { ${birbFields} }
+    }`, {birbId:birb.id,name,species,colour,version:birb.version}, AbortSignal.timeout(15000))).editBirb;
+  },
+  async removeBirb(birb: Birb) {
+    return (await graph<{removeBirb: BirbRemoval}>(`mutation($birbId:ID!,$version:String!) {
+      removeBirb(birbId:$birbId,version:$version) { id version }
+    }`, {birbId:birb.id,version:birb.version}, AbortSignal.timeout(15000))).removeBirb;
   },
   async changeState(birb: Birb, state: string) {
     return (await graph<{changeBirbState: Birb}>(`mutation($birbId:ID!,$state:String!,$version:String!) {
@@ -90,8 +102,8 @@ export const api = {
     }`, {stateId:state.id,version:state.version}, AbortSignal.timeout(15000))).deleteState;
   },
   async updatePolicies(input: PolicySettings) {
-    return (await graph<{updatePolicies: PolicySettings}>(`mutation($chatLimit:Int!,$emailLimit:Int!,$idleSeconds:Int!,$disconnectSeconds:Int!,$idleStateId:String!,$disconnectStateId:String!,$version:String!) {
-      updatePolicies(chatLimit:$chatLimit,emailLimit:$emailLimit,idleSeconds:$idleSeconds,disconnectSeconds:$disconnectSeconds,idleStateId:$idleStateId,disconnectStateId:$disconnectStateId,version:$version) { ${policyFields} }
+    return (await graph<{updatePolicies: PolicySettings}>(`mutation($chatLimit:Int!,$emailLimit:Int!,$idleSeconds:Int!,$disconnectSeconds:Int!,$idleStateId:String!,$disconnectStateId:String!,$version:String!,$convertEnabled:Boolean,$endChatMode:String) {
+      updatePolicies(chatLimit:$chatLimit,emailLimit:$emailLimit,idleSeconds:$idleSeconds,disconnectSeconds:$disconnectSeconds,idleStateId:$idleStateId,disconnectStateId:$disconnectStateId,version:$version,convertEnabled:$convertEnabled,endChatMode:$endChatMode) { ${policyFields} }
     }`, input, AbortSignal.timeout(15000))).updatePolicies;
   },
   async createTicket(input: NewTicket) {
@@ -108,6 +120,26 @@ export const api = {
     return (await graph<{reply: Ticket}>(`mutation($ticketId:ID!,$messageId:ID!,$birbId:ID!,$body:String!) {
       reply(ticketId:$ticketId,messageId:$messageId,birbId:$birbId,body:$body) { ${ticketFields} }
     }`, {ticketId: ticket.id, messageId, birbId: ticket.birbId, body}, AbortSignal.timeout(15000))).reply;
+  },
+  async customerReply(ticket: Ticket,messageId:string,body:string) {
+    return (await graph<{customerReply: Ticket}>(`mutation($ticketId:ID!,$messageId:ID!,$body:String!) {
+      customerReply(ticketId:$ticketId,messageId:$messageId,body:$body) { ${ticketFields} }
+    }`, {ticketId:ticket.id,messageId,body}, AbortSignal.timeout(15000))).customerReply;
+  },
+  async endChat(ticket: Ticket,expectedPolicyVersion:string) {
+    return (await graph<{endChat: Ticket}>(`mutation($ticketId:ID!,$version:String!,$expectedPolicyVersion:String!) {
+      endChat(ticketId:$ticketId,version:$version,expectedPolicyVersion:$expectedPolicyVersion) { ${ticketFields} }
+    }`, {ticketId:ticket.id,version:ticket.version,expectedPolicyVersion}, AbortSignal.timeout(15000))).endChat;
+  },
+  async convertTicket(ticket: Ticket) {
+    return (await graph<{convertTicket: Ticket}>(`mutation($ticketId:ID!,$version:String!) {
+      convertTicket(ticketId:$ticketId,version:$version) { ${ticketFields} }
+    }`, {ticketId:ticket.id,version:ticket.version}, AbortSignal.timeout(15000))).convertTicket;
+  },
+  async changeTicketStatus(ticket: Ticket,status:'OPEN'|'PENDING') {
+    return (await graph<{changeTicketStatus: Ticket}>(`mutation($ticketId:ID!,$status:String!,$version:String!) {
+      changeTicketStatus(ticketId:$ticketId,status:$status,version:$version) { ${ticketFields} }
+    }`, {ticketId:ticket.id,status,version:ticket.version}, AbortSignal.timeout(15000))).changeTicketStatus;
   },
   async close(ticket: Ticket) {
     return (await graph<{closeTicket: Ticket}>(`mutation($ticketId:ID!,$version:String!) {

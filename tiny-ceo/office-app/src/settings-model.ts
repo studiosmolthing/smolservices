@@ -1,4 +1,4 @@
-import type {PolicySettings,StateDefinition} from './api';
+import type {PolicySettings,StateDefinition,EndChatMode} from './api';
 
 const CORE_RANK=['ONLINE','AWAY','OFFLINE'];
 /** Keep the three immutable core states first; retain the backend's custom-state order. */
@@ -34,7 +34,7 @@ export function destinationDetails(code:string) {
 
 export type PolicyDraft = {
   chatLimit:string;emailLimit:string;idleSeconds:string;disconnectSeconds:string;
-  idleStateId:string;disconnectStateId:string;version:string;
+  idleStateId:string;disconnectStateId:string;convertEnabled:boolean;endChatMode:EndChatMode;version:string;
 };
 export function policyDraft(value:PolicySettings):PolicyDraft {
   return {...value,chatLimit:String(value.chatLimit),emailLimit:String(value.emailLimit),
@@ -45,6 +45,7 @@ export function policyInput(draft:PolicyDraft):PolicySettings|undefined {
   if(values.some(v=>!/^\d+$/.test(v)))return;
   const [chatLimit,emailLimit,idleSeconds,disconnectSeconds]=values.map(Number);
   if(chatLimit>20||emailLimit>20||idleSeconds>86400||disconnectSeconds>86400)return;
+  if(!['CLOSE','CONVERT'].includes(draft.endChatMode)||(!draft.convertEnabled&&draft.endChatMode==='CONVERT'))return;
   return {...draft,chatLimit,emailLimit,idleSeconds,disconnectSeconds};
 }
 export function formatTimeout(seconds:number):string {

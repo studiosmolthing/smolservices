@@ -25,6 +25,7 @@ test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
   await expect(page.locator('.conversation')).toContainText('Yes, of course!');
   await page.screenshot({path:testInfo.outputPath('real-inbox.png'),fullPage:true});
   await page.getByRole('button', {name: /Close ticket/}).click();
+  await page.getByRole('button', {name: 'Confirm close'}).click();
   await expect(page.locator('.conversation')).toContainText('This ticket is closed');
   await page.getByRole('button', {name: 'Close', exact:true}).click();
   await expect(page.locator('.birb-card')).toContainText('0/5');

@@ -10,7 +10,7 @@ test('core states are always Online, Away, Offline, then custom states',()=>{
   assert.deepEqual(orderedStates(states).map(s=>s.name),['ONLINE','AWAY','OFFLINE','SLEEPING','PLAYING']);
   assert.equal(states[0].name,'SLEEPING');
 });
-const initial:PolicySettings={chatLimit:5,emailLimit:5,idleSeconds:600,disconnectSeconds:30,idleStateId:'away-state',disconnectStateId:'',version:'4'};
+const initial:PolicySettings={chatLimit:5,emailLimit:5,idleSeconds:600,disconnectSeconds:30,idleStateId:'away-state',disconnectStateId:'',convertEnabled:false,endChatMode:'CLOSE',version:'4'};
 test('policy draft keeps exact backend values, empty fallback and optimistic version',()=>{
   assert.deepEqual(policyInput(policyDraft(initial)),initial);
   assert.deepEqual(policyInput({...policyDraft(initial),chatLimit:'0',idleSeconds:'0'}),{...initial,chatLimit:0,idleSeconds:0});

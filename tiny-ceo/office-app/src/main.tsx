@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import {createRoot} from 'react-dom/client';
 import {OfficeMap,roomKey} from './OfficeMap';
-import {AskBirb,InboxDialog,RecruitDialog,StateButtons} from './Dialogs';
+import {RecruitDialog,StateButtons} from './Dialogs';
+import {AskBirb,InboxDialog} from './TicketDialogs';
+import {BirbProfileDialog} from './BirbProfileDialog';
 import {Sprite} from './Sprite';
 import {PresenceControls} from './PresenceControls';
 import {SettingsDialog,type Theme} from './SettingsDialog';
@@ -13,7 +15,7 @@ const initialTheme=():Theme=>{try{const t=localStorage.getItem('tiny-ceo-theme')
 function App() {
   const {snapshot,connection,error,busy,mutate,reconnect,clearError}=useOffice();
   const [theme,setTheme]=useState<Theme>(initialTheme),[room,setRoom]=useState('hq');
-  const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false);
+  const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null);
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
   const alerts=new Set(tickets.filter(t=>t.status!=='CLOSED' && t.routingPhase==='OFFERED').map(t=>t.offeredBirbId).filter(Boolean));
   const disabled=connection!=='ready';
@@ -21,6 +23,7 @@ function App() {
   const roomNames:Record<string,string>={hq:'Headquarters',annex:'Annex',studio:'Studio'};
   const rooms=['hq',...Array.from(new Set(birbs.map(b=>roomKey(b.room)).filter(r=>r!=='hq')))];
   const selectedBird=birbs.find(b=>b.id===inbox);
+  const managedBird=birbs.find(b=>b.id===manageId);
   useEffect(()=>{
     document.documentElement.dataset.theme=theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='dark'?'#1a2d3c':'#34495e');
@@ -49,6 +52,7 @@ function App() {
             <button className="birb-person" onClick={()=>{setRoom(roomKey(b.room));setInbox(b.id);}}><Sprite species={b.species} colour={b.colour}/><span><strong>{b.name} {alerts.has(b.id)&&<b className="offer-mark">!</b>}</strong><small>{titleCase(b.species)} · {roomNames[roomKey(b.room)]}</small></span><StateBadge state={b.state} definition={availableStates.find(s=>s.name===b.state)}/></button>
             <StateButtons birb={b} availableStates={availableStates} mutate={mutate} busy={busy} disabled={disabled}/>
             <PresenceControls birb={b} mutate={mutate} busy={busy} disabled={disabled}/>
+            <div className="profile-actions"><button aria-label={`Manage ${b.name}`} disabled={busy||disabled} onClick={()=>setManageId(b.id)}>Edit / remove</button></div>
             <div className="capacity"><div><span>💬 Chat <b>{b.chatUsed}/{b.chatMax}</b></span><progress value={b.chatUsed} max={b.chatMax||1}/></div><div><span>✉ Email <b>{b.emailUsed}/{b.emailMax}</b></span><progress value={b.emailUsed} max={b.emailMax||1}/></div></div>
           </article>)}</div>
         </aside>
@@ -57,9 +61,10 @@ function App() {
     </main>
     <button className="chat-launcher" onClick={()=>setChat(s=>!s)} aria-expanded={chat}><Sprite species="cockatiel" colour="lutino" size={51}/><span><strong>Ask a birb</strong><small>{chat?'Close chat':'Need help?'}</small></span><span className="chat-sparkle" aria-hidden="true">✦</span></button>
     {/* Keep the current customer conversation while the launcher is collapsed. */}
-    <div hidden={!chat}><AskBirb tickets={tickets} onClose={()=>setChat(false)} mutate={mutate} busy={busy} disabled={disabled} error={error}/></div>
+    <div hidden={!chat}><AskBirb tickets={tickets} policy={snapshot?.settings.policies} onClose={()=>setChat(false)} mutate={mutate} busy={busy} disabled={disabled} error={error}/></div>
     {recruit&&<RecruitDialog onClose={()=>setRecruit(false)} onDone={b=>{setRoom(roomKey(b.room));setRecruit(false);}} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
-    {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} availableStates={availableStates} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
+    {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} availableStates={availableStates} policy={snapshot?.settings.policies} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
+    {managedBird&&<BirbProfileDialog key={managedBird.id} birb={managedBird} onClose={()=>setManageId(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {settings&&<SettingsDialog settings={snapshot?.settings} theme={theme} onTheme={setTheme} onClose={()=>setSettings(false)} error={error} mutate={mutate} busy={busy} disabled={disabled}/>}
   </>;
 }
