@@ -69,6 +69,9 @@ final class GrpcServices implements ServerInterceptor {
             @Override public void deleteState(DeleteStateRequest r,StreamObserver<OfficeSettings> response) {
                 respond(response,()->settings.delete(SESSION.get(),r));
             }
+            @Override public void updateAppearance(UpdateAppearanceRequest r,StreamObserver<AppearanceSettings> response) {
+                respond(response,()->settings.updateAppearance(SESSION.get(),r));
+            }
             @Override public void updatePolicies(UpdatePoliciesRequest r,StreamObserver<PolicySettings> response) {
                 respond(response,()->settings.updatePolicies(SESSION.get(),r));
             }

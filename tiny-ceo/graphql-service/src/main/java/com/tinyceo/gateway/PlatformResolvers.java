@@ -59,6 +59,9 @@ final class PlatformResolvers {
                         .setExpectedVersion(version(e)).build()))))
                 .dataFetcher("deleteState", protect(false, e -> settings(office(e).deleteState(
                     DeleteStateRequest.newBuilder().setStateId(arg(e,"stateId")).setExpectedVersion(version(e)).build()))))
+                .dataFetcher("updateAppearance",protect(false,e->appearance(office(e).updateAppearance(
+                    UpdateAppearanceRequest.newBuilder().setTheme(arg(e,"theme")).setAccentColor(arg(e,"accentColor"))
+                        .setExpectedVersion(version(e)).build()))))
                 .dataFetcher("updatePolicies", protect(false, e -> policy(office(e).updatePolicies(policyRequest(e)))))
                 .dataFetcher("createTicket", protect(true, e -> ticket(tickets(e, true).createTicket(
                     TicketRequest.newBuilder().setTicketId(arg(e, "ticketId")).setFirstMessageId(arg(e, "firstMessageId"))
@@ -194,7 +197,11 @@ final class PlatformResolvers {
 
     private static Map<String,Object> settings(OfficeSettings settings) {
         return Map.of("states",settings.getStatesList().stream().map(PlatformResolvers::state).toList(),
-            "policies",policy(settings.getPolicies()));
+            "policies",policy(settings.getPolicies()),"appearance",appearance(settings.getAppearance()));
+    }
+
+    private static Map<String,Object> appearance(AppearanceSettings a) {
+        return Map.of("theme",a.getTheme(),"accentColor",a.getAccentColor(),"version",Long.toString(a.getVersion()));
     }
 
     private static Map<String,Object> state(StateDefinition s) {
