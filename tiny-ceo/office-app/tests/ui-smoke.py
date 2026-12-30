@@ -24,6 +24,13 @@ with sync_playwright() as p:
  offline.screenshot(path=str(out/'frontend-backend-offline.png'),full_page=True)
  offline.close()
  birbs=[]; tickets=[]; seen=[]
+ states=[
+  {'id':'core-online','name':'ONLINE','colour':'#3A853C','core':True,'chatEligible':True,'emailEligible':True,'destination':'DESK','version':'1'},
+  {'id':'core-away','name':'AWAY','colour':'#B57B16','core':True,'chatEligible':False,'emailEligible':True,'destination':'COFFEE','version':'1'},
+  {'id':'core-offline','name':'OFFLINE','colour':'#76818A','core':True,'chatEligible':False,'emailEligible':False,'destination':'SOFA','version':'1'},
+ ]
+ policies={'chatLimit':5,'emailLimit':5,'idleSeconds':600,'disconnectSeconds':30,'idleStateId':'core-away','disconnectStateId':'core-offline','version':'1'}
+ settings={'states':states,'policies':policies}
  page=browser.new_page(viewport={'width':1440,'height':1000},service_workers='block')
  errors=[]
  page.on('pageerror',lambda e:errors.append(str(e)))
@@ -36,14 +43,14 @@ with sync_playwright() as p:
    seen.append(r.url.rsplit('/',1)[-1]);route.fulfill(status=200,json={});return
   body=r.post_data_json; q=body['query']; v=body.get('variables',{})
   if 'query' in q and 'office {' in q:
-   route.fulfill(status=200,json={'data':{'office':{'birbs':birbs,'tickets':tickets}}});return
+   route.fulfill(status=200,json={'data':{'office':{'birbs':birbs,'tickets':tickets,'settings':settings}}});return
   if 'recruitBirb(' in q:
    seen.append('recruitBirb')
-   b={'id':v['birbId'],'name':v['name'],'species':v['species'],'colour':v['colour'],'state':'OFFLINE','connected':True,'atDesk':True,'room':'Headquarters','x':13,'y':7,'version':'1','chatUsed':0,'emailUsed':0,'chatMax':5,'emailMax':5}
+   b={'id':v['birbId'],'name':v['name'],'species':v['species'],'colour':v['colour'],'state':'OFFLINE','connected':True,'atDesk':True,'idleDueAt':'','disconnectDueAt':'','room':'Headquarters','x':13,'y':7,'version':'1','chatUsed':0,'emailUsed':0,'chatMax':5,'emailMax':5}
    birbs.append(b);key='recruitBirb';data=b
   elif 'changeBirbState(' in q:
-   seen.append('changeBirbState');assert v['state']=='ONLINE'
-   b=next(b for b in birbs if b['id']==v['birbId']);b.update(state='ONLINE',connected=True,version='2');key='changeBirbState';data=b
+   seen.append('changeBirbState');assert v['state'] in [s['name'] for s in states]
+   b=next(b for b in birbs if b['id']==v['birbId']);b.update(state=v['state'],version=str(int(b['version'])+1));key='changeBirbState';data=b
   elif 'setLaptopConnection(' in q:
    seen.append('setLaptopConnection');b=next(b for b in birbs if b['id']==v['birbId'])
    assert v['version']==b['version']
@@ -53,10 +60,29 @@ with sync_playwright() as p:
    assert v['version']==b['version']
    x,y=(13,7) if v['atDesk'] else (4,6)
    b.update(atDesk=v['atDesk'],x=x,y=y,version=str(int(b['version'])+1));key='setAtDesk';data=b
+  elif 'createState(' in q:
+   seen.append('createState')
+   data={'id':v['stateId'],'name':v['name'].strip().upper().replace(' ','_'),'colour':v['colour'],'core':False,'chatEligible':v['chatEligible'],'emailEligible':v['emailEligible'],'destination':v['destination'],'version':'1'}
+   states.append(data);key='createState'
+  elif 'updateState(' in q:
+   seen.append('updateState');data=next(s for s in states if s['id']==v['stateId'])
+   assert not data['core'] and data['version']==v['version']
+   data.update(name=v['name'].strip().upper().replace(' ','_'),colour=v['colour'],chatEligible=v['chatEligible'],emailEligible=v['emailEligible'],destination=v['destination'],version=str(int(data['version'])+1));key='updateState'
+  elif 'deleteState(' in q:
+   seen.append('deleteState');state=next(s for s in states if s['id']==v['stateId'])
+   assert not state['core'] and state['version']==v['version']
+   for birb in birbs:
+    if birb['state']==state['name']:birb.update(state='OFFLINE',version=str(int(birb['version'])+1))
+   states.remove(state);key='deleteState';data=settings
+  elif 'updatePolicies(' in q:
+   seen.append('updatePolicies');assert v['version']==policies['version']
+   policies.update(v);policies['version']=str(int(policies['version'])+1)
+   for birb in birbs:birb.update(chatMax=policies['chatLimit'],emailMax=policies['emailLimit'])
+   key='updatePolicies';data=policies
   elif 'createTicket(' in q:
    seen.append('createTicket');assert v['customerEmail'].endswith('.test')
    b=birbs[0];b['chatUsed']=1
-   t={'id':v['ticketId'],'channel':v['channel'],'chatActive':v['channel']=='CHAT','status':'NEW','routingPhase':'OFFERED','subject':v['subject'],'birbId':'','offerId':str(uuid.uuid4()),'offeredBirbId':b['id'],'version':'2','messages':[{'id':v['firstMessageId'],'sender':'CUSTOMER','body':v['message']}]}
+   t={'id':v['ticketId'],'channel':v['channel'],'chatActive':v['channel']=='CHAT','retryPaused':False,'status':'NEW','routingPhase':'OFFERED','subject':v['subject'],'birbId':'','offerId':str(uuid.uuid4()),'offeredBirbId':b['id'],'version':'2','messages':[{'id':v['firstMessageId'],'sender':'CUSTOMER','body':v['message']}]}
    tickets.append(t);key='createTicket';data=t
   elif 'acceptOffer(' in q:
    seen.append('acceptOffer');t=tickets[0];assert v['offerId']==t['offerId']
@@ -88,6 +114,41 @@ with sync_playwright() as p:
  expect(page.get_by_text('Laptop open',exact=True)).to_be_visible()
  page.get_by_role('button',name='Return to desk for Lulu').click()
  expect(page.get_by_text('At desk',exact=True)).to_be_visible()
+ # Custom states use backend definitions; destination picker shows original art.
+ page.get_by_role('button',name='Settings',exact=False).first.click()
+ dialog=page.get_by_role('dialog',name='Office settings')
+ expect(dialog.get_by_role('listitem')).to_have_count(3)
+ dialog.get_by_role('button',name='+ Add custom state').click()
+ dialog.get_by_label('State name').fill('Sleeping')
+ expect(dialog.get_by_role('checkbox',name='Chat',exact=False)).not_to_be_checked()
+ expect(dialog.get_by_role('checkbox',name='Email',exact=False)).to_be_checked()
+ dialog.get_by_role('button',name='Choose destination: Sofa').click()
+ page.get_by_role('dialog',name='Choose a destination').get_by_role('button',name='Sofa',exact=False).click()
+ dialog.get_by_role('button',name='Save state').click()
+ expect(dialog.get_by_text('Sleeping',exact=True)).to_be_visible()
+ dialog.get_by_role('button',name='Edit Sleeping').click()
+ dialog.get_by_label('State name').fill('Sleep Break')
+ dialog.get_by_role('button',name='Save state').click()
+ expect(dialog.get_by_text('Sleep Break',exact=True)).to_be_visible()
+ dialog.get_by_role('button',name='Close',exact=True).click()
+ page.get_by_role('button',name='Sleep Break',exact=True).click()
+ expect(page.get_by_role('button',name='Sleep Break',exact=True)).to_have_attribute('aria-pressed','true')
+ page.get_by_role('button',name='Settings',exact=False).first.click()
+ dialog.get_by_role('button',name='Delete Sleep Break').click()
+ expect(dialog.get_by_text('Birbs and timeout rules using this state fall back to Offline.')).to_be_visible()
+ dialog.get_by_role('button',name='Delete state').click()
+ expect(dialog.get_by_role('listitem')).to_have_count(3)
+ dialog.get_by_role('button',name='Team & timeouts').click()
+ dialog.get_by_label('Chat ticket limit',exact=False).fill('3')
+ dialog.get_by_label('Idle timeout (seconds)',exact=False).fill('60')
+ dialog.get_by_label('Disconnect timeout (seconds)',exact=False).fill('0')
+ dialog.get_by_role('button',name='Save team settings').click()
+ expect(dialog.get_by_label('Chat ticket limit',exact=False)).to_have_value('3')
+ page.screenshot(path=str(out/'frontend-team-settings.png'),full_page=True)
+ dialog.get_by_role('button',name='Close',exact=True).click()
+ expect(page.get_by_role('button',name='Offline',exact=True)).to_have_attribute('aria-pressed','true')
+ expect(page.get_by_text('0/3',exact=True)).to_be_visible()
+ page.get_by_role('button',name='Online',exact=True).click()
  # Give the actual Phaser scene time to draw the original map and walk to the desk.
  page.wait_for_timeout(3000)
  expect(page.locator('canvas')).to_be_visible()
@@ -115,6 +176,6 @@ with sync_playwright() as p:
  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
  page.screenshot(path=str(out/'frontend-mobile-dark.png'),full_page=True)
  assert not errors,errors
- print('Passed: offline blocked state; desktop/mobile; original room canvas; recruit/state; virtual presence and create/accept/reply/close via GraphQL fixture; no page errors.',seen)
+ print('Passed: offline blocked state; desktop/mobile; original room canvas; recruit/state; settings CRUD/policies, virtual presence and create/accept/reply/close via GraphQL fixture; no page errors.',seen)
  browser.close()
 srv.shutdown()

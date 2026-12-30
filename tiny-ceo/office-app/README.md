@@ -20,4 +20,4 @@ npm run build
 
 ## Current scope
 
-Recruit birbs, change core states, simulate laptop disconnect/reconnect and walking away/returning, view roster/capacity, create chat/email tickets, accept, reply and close. Settings currently support device appearance; custom routing policies and additional ticket/customer actions depend on later backend contracts. Virtual presence does not replace core availability; timeout policy changes are applied by the backend.
+Recruit birbs, change core states, simulate laptop disconnect/reconnect and walking away/returning, view roster/capacity, create chat/email tickets, accept, reply and close. Office settings support custom availability states, destination selection, channel eligibility, team capacity and idle/disconnect timeout policies. Device appearance is stored locally. Advanced routing modes and further ticket/customer actions depend on later backend contracts. Virtual presence does not replace core availability; timeout policy changes are applied by the backend.

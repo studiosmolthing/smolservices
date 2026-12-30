@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
-import type { Birb } from './api';
+import type { Birb, StateDefinition } from './api';
+import {foregroundFor,safeColour} from './settings-model';
 import { findPath, spriteKey, mapAvailabilityLabel, type RoomBlueprint, type Tile } from './model';
 
 const TILE = 32;
@@ -12,7 +13,7 @@ type Visual = {
   marker: Phaser.GameObjects.Text; destination: Tile; walk?: Phaser.Tweens.TweenChain;
 };
 type Props = {
-  room: string; birbs: Birb[]; alertIds: Set<string>; dark: boolean;
+  room: string; birbs: Birb[]; availableStates:StateDefinition[]; alertIds: Set<string>; dark: boolean;
   onBirb: (id:string) => void; onRecruit: () => void;
 };
 const statusColors: Record<string, string> = {ONLINE:'#B9F7BB', AWAY:'#FFE397', OFFLINE:'#E3E8ED'};
@@ -94,7 +95,11 @@ class OfficeScene extends Phaser.Scene {
       visual={group,sprite,name,status,marker,destination:entry};this.visuals.set(birb.id,visual);
     }
     visual.name.setText(birb.name);
-    visual.status.setText(mapAvailabilityLabel(birb)).setColor(statusColors[state]??'#E3E8ED');
+    const definition=this.options().availableStates.find(s=>s.name===birb.state);
+    const customColour=definition&&!definition.core?safeColour(definition.colour):undefined;
+    visual.status.setText(mapAvailabilityLabel(birb))
+      .setBackgroundColor(customColour??'#30455d')
+      .setColor(customColour?foregroundFor(customColour):statusColors[state]??'#E3E8ED');
     visual.marker.setVisible(hasAlert);
     if(visual.destination.x===end.x && visual.destination.y===end.y) return;
     visual.walk?.stop();

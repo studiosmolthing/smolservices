@@ -12,14 +12,16 @@ function loadFrames() {
   return pending;
 }
 export function Sprite({species,colour,size=48}:{species:string;colour:string;size?:number}) {
+  return <ArtSprite asset={spriteKey(species,colour)} size={size} fallback="🐤"/>;
+}
+export function ArtSprite({asset:key,size=48,fallback='▧'}:{asset:string;size?:number;fallback?:string}) {
   const [frame,setFrame]=useState<Frame>();
-  const key=spriteKey(species,colour);
   useEffect(()=>{
     let active=true;
     loadFrames().then(frames=>{if(active)setFrame(frames[key]);}).catch(()=>{});
     return ()=>{active=false;};
   },[key]);
-  if(!frame) return <span className="sprite-placeholder" style={{width:size,height:size}}>🐤</span>;
+  if(!frame) return <span aria-hidden="true" className="sprite-placeholder" style={{width:size,height:size}}>{fallback}</span>;
   const scale=size/Math.max(frame.w,frame.h);
   return <span aria-hidden="true" className="sprite" style={{
     width:size,height:size,

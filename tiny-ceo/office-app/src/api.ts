@@ -1,20 +1,33 @@
 export type Birb = {
   id: string; name: string; species: string; colour: string; state: string;
-  connected: boolean; atDesk: boolean; room: string; x: number; y: number; version: string;
+  connected: boolean; atDesk: boolean; idleDueAt?:string; disconnectDueAt?:string; room: string; x: number; y: number; version: string;
   chatUsed: number; emailUsed: number; chatMax: number; emailMax: number;
 };
 export type ChatMessage = { id: string; sender: string; body: string };
 export type Ticket = {
-  id: string; channel: string; chatActive: boolean; retryPaused: boolean; status: string; routingPhase: string; subject: string;
+  id: string; channel: string; chatActive: boolean; retryPaused:boolean; status: string; routingPhase: string; subject: string;
   birbId: string; offerId: string; offeredBirbId: string; version: string; messages: ChatMessage[];
 };
-export type Snapshot = { birbs: Birb[]; tickets: Ticket[] };
+export type StateDefinition = {
+  id: string; name: string; colour: string; core: boolean;
+  chatEligible: boolean; emailEligible: boolean; destination: string; version: string;
+};
+export type StateInput = Pick<StateDefinition,'id'|'name'|'colour'|'chatEligible'|'emailEligible'|'destination'>;
+export type PolicySettings = {
+  chatLimit: number; emailLimit: number; idleSeconds: number; disconnectSeconds: number;
+  idleStateId: string; disconnectStateId: string; version: string;
+};
+export type OfficeSettings = {states: StateDefinition[]; policies: PolicySettings};
+export type Snapshot = { birbs: Birb[]; tickets: Ticket[]; settings: OfficeSettings };
 export type Channel = 'CHAT' | 'EMAIL';
 export type NewTicket = {
   ticketId: string; firstMessageId: string; channel: Channel;
   customerName: string; customerEmail: string; subject: string; message: string;
 };
-const birbFields = 'id name species colour state connected atDesk room x y version chatUsed emailUsed chatMax emailMax';
+const birbFields = 'id name species colour state connected atDesk idleDueAt disconnectDueAt room x y version chatUsed emailUsed chatMax emailMax';
+const stateFields = 'id name colour core chatEligible emailEligible destination version';
+const policyFields = 'chatLimit emailLimit idleSeconds disconnectSeconds idleStateId disconnectStateId version';
+const settingsFields = `states { ${stateFields} } policies { ${policyFields} }`;
 const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId offerId offeredBirbId version messages { id sender body }';
 async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch(path, {
@@ -37,7 +50,7 @@ export const api = {
   async init() { await post('/api/v1/guest-sessions', {}, AbortSignal.timeout(12000)); },
   async initCustomer() { await post('/api/v1/customer-sessions', {}, AbortSignal.timeout(12000)); },
   async snapshot(signal?: AbortSignal) {
-    return (await graph<{office: Snapshot}>(`query { office { birbs { ${birbFields} } tickets { ${ticketFields} } } }`, {}, signal)).office;
+    return (await graph<{office: Snapshot}>(`query { office { birbs { ${birbFields} } tickets { ${ticketFields} } settings { ${settingsFields} } } }`, {}, signal)).office;
   },
   async recruit(birbId: string, name: string, species: string, colour: string) {
     return (await graph<{recruitBirb: Birb}>(`mutation($birbId:ID!, $name:String!, $species:String!, $colour:String!) {
@@ -58,6 +71,28 @@ export const api = {
     return (await graph<{setAtDesk: Birb}>(`mutation($birbId:ID!,$atDesk:Boolean!,$version:String!) {
       setAtDesk(birbId:$birbId,atDesk:$atDesk,version:$version) { ${birbFields} }
     }`, {birbId: birb.id, atDesk, version: birb.version}, AbortSignal.timeout(15000))).setAtDesk;
+  },
+  async createState(input: StateInput) {
+    const {id,...fields}=input;
+    return (await graph<{createState: StateDefinition}>(`mutation($stateId:ID!,$name:String!,$colour:String!,$chatEligible:Boolean!,$emailEligible:Boolean!,$destination:String!) {
+      createState(stateId:$stateId,name:$name,colour:$colour,chatEligible:$chatEligible,emailEligible:$emailEligible,destination:$destination) { ${stateFields} }
+    }`, {stateId:id,...fields}, AbortSignal.timeout(15000))).createState;
+  },
+  async updateState(input: StateInput & {version:string}) {
+    const {id,...fields}=input;
+    return (await graph<{updateState: StateDefinition}>(`mutation($stateId:ID!,$name:String!,$colour:String!,$chatEligible:Boolean!,$emailEligible:Boolean!,$destination:String!,$version:String!) {
+      updateState(stateId:$stateId,name:$name,colour:$colour,chatEligible:$chatEligible,emailEligible:$emailEligible,destination:$destination,version:$version) { ${stateFields} }
+    }`, {stateId:id,...fields}, AbortSignal.timeout(15000))).updateState;
+  },
+  async deleteState(state: StateDefinition) {
+    return (await graph<{deleteState: OfficeSettings}>(`mutation($stateId:ID!,$version:String!) {
+      deleteState(stateId:$stateId,version:$version) { ${settingsFields} }
+    }`, {stateId:state.id,version:state.version}, AbortSignal.timeout(15000))).deleteState;
+  },
+  async updatePolicies(input: PolicySettings) {
+    return (await graph<{updatePolicies: PolicySettings}>(`mutation($chatLimit:Int!,$emailLimit:Int!,$idleSeconds:Int!,$disconnectSeconds:Int!,$idleStateId:String!,$disconnectStateId:String!,$version:String!) {
+      updatePolicies(chatLimit:$chatLimit,emailLimit:$emailLimit,idleSeconds:$idleSeconds,disconnectSeconds:$disconnectSeconds,idleStateId:$idleStateId,disconnectStateId:$disconnectStateId,version:$version) { ${policyFields} }
+    }`, input, AbortSignal.timeout(15000))).updatePolicies;
   },
   async createTicket(input: NewTicket) {
     return (await graph<{createTicket: Ticket}>(`mutation($ticketId:ID!,$firstMessageId:ID!,$channel:String!,$customerName:String!,$customerEmail:String!,$subject:String!,$message:String!) {
