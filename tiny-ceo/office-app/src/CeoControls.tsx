@@ -7,17 +7,19 @@ import {titleCase} from './model';
 
 const roomNames:Record<string,string>={hq:'Headquarters',annex:'Annex',studio:'Studio'};
 const nothing=()=>{};
-export function CeoControls({dark,connection,onRoleChange}:{dark:boolean;connection:'connecting'|'ready'|'offline';onRoleChange:(owner:boolean)=>void}) {
+export function CeoControls({dark,connection,onRoleChange}:{dark:boolean;connection:'connecting'|'ready'|'offline';onRoleChange:(owner:boolean|undefined)=>void}) {
   const [status,setStatus]=useState<CeoStatus>(),[view,setView]=useState<PublicOffice>();
   const [open,setOpen]=useState(false),[room,setRoom]=useState('hq');
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   useEffect(()=>{
     // Bootstrap and each reconnect may replace the office cookie.
     // Owner login must remain available even if anonymous guest admission is full.
-    setStatus(undefined);onRoleChange(false);
+    // Admission failure also sets offline, so query CEO status even then.
+    // Preserve the last known role while the network itself is unavailable.
+    if(connection!=='offline'){setStatus(undefined);onRoleChange(undefined);}
     let cancelled=false;
     ceoApi.status().then(s=>{if(!cancelled){setStatus(s);onRoleChange(s.ceo);}})
-      .catch(()=>{if(!cancelled){setStatus(undefined);onRoleChange(false);}});
+      .catch(()=>{if(!cancelled&&connection!=='offline'){setStatus(undefined);onRoleChange(undefined);}});
     return ()=>{cancelled=true;};
   },[connection,onRoleChange]);
   useEffect(()=>{

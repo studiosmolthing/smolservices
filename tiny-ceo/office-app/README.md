@@ -25,3 +25,9 @@ Recruit, edit and remove birbs; change core/custom states; simulate laptop disco
 ## Office motion
 
 The visual layer uses the approved room blueprints without changing collision data or backend positions. A recruit animation is triggered only by a successful recruit response, then uses a walkable capsule-adjacent tile and the server's assigned destination. The runtime motion atlas is derived from the original layered boxing-bag and table-tennis art; coffee steam, plant sway and sports effects are cosmetic. Reduced-motion mode suppresses the animation and displays server positions directly. Keyboard-accessible office interaction buttons complement the map.
+
+Public visitors can reset their demo office once from **Settings → Demo**. The
+confirmation replaces the current workspace and reloads the app with the
+rotated session, clearing local conversations. The old workspace is no longer
+accessible and is retained for the expiry and cleanup policy. CEO accounts cannot reset, and reset is
+never automatically retried after an uncertain network response.

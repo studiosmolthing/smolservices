@@ -9,6 +9,7 @@ import {CeoControls} from './CeoControls';
 import {PresenceControls} from './PresenceControls';
 import {SettingsDialog} from './SettingsDialog';
 import {api} from './api';
+import {resetGuestOffice} from './guest-reset';
 import {THEME_COLORS,appearancePalette,appearanceRequest,displayedAppearance,fromAppearance,readLocalAppearance,writeLocalAppearance,type AppearancePreference} from './appearance-model';
 import {StateBadge} from './StateBadge';
 import {titleCase} from './model';
@@ -20,7 +21,8 @@ function App() {
   const [appearanceFallback,setAppearanceFallback]=useState(()=>readLocalAppearance(storage()));
   const [appearancePreview,setAppearancePreview]=useState<AppearancePreference>();
   const [room,setRoom]=useState('hq');
-  const [ceoMode,setCeoMode]=useState(false);
+  const [ceoMode,setCeoMode]=useState<boolean>();
+  const [resetting,setResetting]=useState(false),[resetError,setResetError]=useState('');
   const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null),[recruitmentId,setRecruitmentId]=useState<string>();
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
   const alerts=new Set(tickets.filter(t=>t.status!=='CLOSED' && t.routingPhase==='OFFERED').map(t=>t.offeredBirbId).filter(Boolean));
@@ -60,6 +62,20 @@ function App() {
     }else rememberAppearance(next);
   }
   useEffect(()=>{if(!rooms.includes(room))setRoom('hq');},[room,rooms.join(',')]);
+  async function resetDemo(){
+    if(ceoMode!==false||disabled||busy||resetting||!navigator.onLine)return;
+    setResetError('');setResetting(true);
+    const result=await resetGuestOffice();
+    if(result.kind==='reload'){
+      // Clear all in-memory workspace state and bootstrap from the rotated cookie.
+      window.location.reload();
+      return;
+    }
+    setResetError(result.message);setSettings(false);setResetting(false);
+  }
+  // Hide the retiring workspace while the cookie is rotating, including any
+  // customer conversation. Reload on uncertain outcomes instead of retrying.
+  if(resetting)return <main className="main"><div className="office-note" role="status">Refreshing your demo office…</div></main>;
   return <>
     <header className="topbar">
       <div className="brand"><Sprite species="cockatiel" colour="lutino" size={39}/><div><h1>Tiny CEO</h1><small>by Dubiluco</small></div></div>
@@ -68,6 +84,7 @@ function App() {
     <main className="main">
       <div className="office-title"><div><div className="eyebrow">{ceoMode?'CEO office · Owner account':'Demo office · Your own tiny office'}</div><h2>Good day, CEO!</h2><p>Little birbs. Big responsibilities. Very important coffee breaks.</p></div><button className="primary recruit" disabled={disabled||busy} onClick={()=>setRecruit(true)}>✦ Recruit birb</button></div>
       <div className={`connection ${connection}`} role="status"><span className="dot"/>{connection==='ready'?'Office connected':connection==='connecting'?'Connecting to the office…':'Backend disconnected · The office cannot make changes while offline'}{connection==='offline'&&<button className="secondary" onClick={reconnect}>Reconnect</button>}</div>
+      {resetError&&<div className="error" role="alert"><span>{resetError}</span><button className="icon-button" aria-label="Dismiss reset error" onClick={()=>setResetError('')}>×</button></div>}
       {error&&<div className="error" role="alert"><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={clearError}>×</button></div>}
       <div className="workspace">
         <section className="map-panel">
@@ -95,7 +112,7 @@ function App() {
     {recruit&&<RecruitDialog onClose={()=>setRecruit(false)} onDone={b=>{setRoom(roomKey(b.room));setRecruitmentId(b.id);setRecruit(false);}} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {inbox&&<InboxDialog birb={selectedBird} tickets={tickets} birbs={birbs} availableStates={availableStates} policy={snapshot?.settings.policies} onClose={()=>setInbox(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
     {managedBird&&<BirbProfileDialog key={managedBird.id} birb={managedBird} onClose={()=>setManageId(null)} mutate={mutate} busy={busy} disabled={disabled} error={error}/>}
-    {settings&&<SettingsDialog settings={snapshot?.settings} appearanceFallback={appearanceFallback} onAppearancePreview={setAppearancePreview} onAppearanceRemember={rememberAppearance} onClose={()=>setSettings(false)} error={error} mutate={mutate} busy={busy} disabled={disabled}/>}
+    {settings&&<SettingsDialog settings={snapshot?.settings} canResetDemo={ceoMode===false} onResetDemo={resetDemo} appearanceFallback={appearanceFallback} onAppearancePreview={setAppearancePreview} onAppearanceRemember={rememberAppearance} onClose={()=>setSettings(false)} error={error} mutate={mutate} busy={busy} disabled={disabled}/>}
   </>;
 }
 const root=document.getElementById('root');

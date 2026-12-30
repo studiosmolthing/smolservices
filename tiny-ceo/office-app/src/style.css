@@ -259,3 +259,15 @@ textarea{resize:vertical;min-height:68px}
 @media(max-width:650px){.accent-options{grid-template-columns:repeat(2,minmax(0,1fr))}.appearance-sample{flex-wrap:wrap}}
 
 .ceo-error{max-width:13rem;font-size:.8rem;color:inherit}
+
+/* The fixed launcher gets its own viewport strip; scroll the office above it.
+   Unlike padding at the end of the document, this prevents the launcher from
+   covering capacity or controls at any intermediate scroll position. */
+:root{--launcher-bottom:max(16px,env(safe-area-inset-bottom));--launcher-dock:calc(84px + var(--launcher-bottom))}
+#root{height:calc(100dvh - var(--launcher-dock));overflow-y:auto;scroll-padding-block:12px}
+#root .main{padding-bottom:20px}
+.chat-launcher{bottom:var(--launcher-bottom)}
+.customer-chat{bottom:var(--launcher-dock);max-height:calc(100dvh - var(--launcher-dock) - 16px)}
+@media(max-width:650px){
+  :root{--launcher-bottom:max(10px,env(safe-area-inset-bottom))}
+}

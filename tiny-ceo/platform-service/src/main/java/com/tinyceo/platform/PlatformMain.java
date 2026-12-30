@@ -6,6 +6,7 @@ import io.grpc.ServerInterceptors;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.vertx.core.Vertx;
+import com.tinyceo.telemetry.Metrics;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
@@ -73,6 +74,7 @@ public final class PlatformMain {
                 executor.shutdown();
             }));
             cleanup.start(vertx,executor);
+            Metrics.startIfEnabled();
             System.out.println("platform-service ready");
         } catch (RuntimeException e) {
             server.shutdownNow();
@@ -84,6 +86,11 @@ public final class PlatformMain {
 
     Router router() {
         Router router=Router.router(vertx);
+        router.route().handler(ctx->{
+            long started=System.nanoTime();
+            ctx.addBodyEndHandler(ignored->Metrics.INSTANCE.recordHttp(ctx.response().getStatusCode(),System.nanoTime()-started));
+            ctx.next();
+        });
         router.get("/health/ready").handler(ctx->{
             async(ctx,()->{
                 database.tx(c->Database.one(c,"SELECT 1",r->r.getInt(1)));

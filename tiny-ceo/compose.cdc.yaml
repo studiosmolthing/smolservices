@@ -72,6 +72,9 @@ services:
       CDC_PASSWORD: ${CDC_PASSWORD:?Run ./run-cdc.sh first}
       KAFKA_HEAP_OPTS: "-Xms256m -Xmx768m"
     restart: on-failure
+  graphql-service:
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   event-worker:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092

@@ -1,0 +1,18 @@
+groups:
+  - name: tiny-ceo-local
+    rules:
+      - alert: TinyCeoMetricsTargetDown
+        expr: up == 0
+        for: 2m
+        annotations:
+          summary: Private metrics target is unreachable (not an external availability check).
+      - alert: TinyCeoHighHttpServerErrorRate
+        expr: (sum by(job) (rate(tinyceo_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum by(job) (rate(tinyceo_http_requests_total[5m])), 0.001)) > 0.05
+        for: 5m
+        annotations:
+          summary: More than 5 percent of completed HTTP responses are server errors.
+      - alert: TinyCeoRoutingFailures
+        expr: increase(tinyceo_routing_drains_failure_total[5m]) >= 3
+        for: 2m
+        annotations:
+          summary: Repeated routing RPC failures; inspect backend and worker logs.

@@ -1,6 +1,7 @@
 package com.tinyceo.platform;
 
 import com.tinyceo.contracts.*;
+import com.tinyceo.telemetry.Metrics;
 import io.grpc.Status;
 
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,8 @@ final class TicketStore {
 
     TicketStore(Database db) { this.db = db; }
 
+    private record CreatedTicket(Ticket ticket,boolean created) {}
+
     Ticket create(String session, TicketRequest r) {
         UUID ticket = parseId(r.getTicketId()), messageId = parseId(r.getFirstMessageId());
         String channel = choice(r.getChannel(),Set.of("CHAT","EMAIL"),"channel");
@@ -50,7 +53,7 @@ final class TicketStore {
             throw Status.INVALID_ARGUMENT.withDescription("Use a fictional .test email address").asRuntimeException();
         String subject = text(r.getSubject(),"Subject",255);
         String message = text(r.getMessage(),"Message",2000);
-        return db.tx(c -> {
+        CreatedTicket result=db.tx(c -> {
             Actor actor = require(c,session,CUSTOMER);
             UUID workspace = actor.workspace();
             lockWorkspace(c,workspace);
@@ -60,7 +63,7 @@ final class TicketStore {
             if (previous != null) {
                 requireCustomer(c,actor,ticket);
                 requireHash(previous,fields);
-                return ticket(c,workspace,ticket);
+                return new CreatedTicket(ticket(c,workspace,ticket),false);
             }
             Integer existingMessage = one(c,"SELECT 1 FROM messages WHERE workspace_id=? AND message_id=?",
                 row->row.getInt(1),workspace,messageId);
@@ -82,8 +85,10 @@ final class TicketStore {
                 """,workspace,messageId,ticket,actor.account(),message);
             wakeRouting(c,workspace,channel);
             event(c,workspace,ticket,"ticket",1,"TICKET_CREATED");
-            return ticket(c,workspace,ticket);
+            return new CreatedTicket(ticket(c,workspace,ticket),true);
         });
+        if(result.created())Metrics.INSTANCE.increment(Metrics.Counter.TICKETS_CREATED);
+        return result.ticket();
     }
 
     Ticket accept(String session, OfferRequest r) {

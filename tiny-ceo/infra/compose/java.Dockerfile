@@ -3,6 +3,7 @@ ARG MODULE
 WORKDIR /src
 COPY pom.xml .
 COPY contracts contracts
+COPY telemetry telemetry
 COPY platform-service platform-service
 COPY graphql-service graphql-service
 COPY event-worker event-worker

@@ -1,0 +1,53 @@
+name: Tiny CEO metrics
+on:
+  pull_request:
+    paths:
+      - 'tiny-ceo/telemetry/**'
+      - 'tiny-ceo/compose.yaml'
+      - 'tiny-ceo/compose.metrics.yaml'
+      - 'tiny-ceo/infra/compose/metrics/**'
+      - 'tiny-ceo/infra/compose/java.Dockerfile'
+      - 'tiny-ceo/pom.xml'
+      - 'tiny-ceo/platform-service/pom.xml'
+      - 'tiny-ceo/graphql-service/pom.xml'
+      - 'tiny-ceo/event-worker/pom.xml'
+      - 'tiny-ceo/platform-service/src/main/java/com/tinyceo/platform/Access.java'
+      - 'tiny-ceo/platform-service/src/main/java/com/tinyceo/platform/TicketStore.java'
+      - 'tiny-ceo/platform-service/src/main/java/com/tinyceo/platform/PlatformMain.java'
+      - 'tiny-ceo/graphql-service/src/main/java/com/tinyceo/gateway/GatewayMain.java'
+      - 'tiny-ceo/event-worker/src/main/java/com/tinyceo/worker/WorkerMain.java'
+      - 'tiny-ceo/tests/e2e/metrics-smoke.py'
+      - 'tiny-ceo/tests/e2e/smoke.py'
+      - 'tiny-ceo/run-local.sh'
+      - '.github/workflows/tiny-ceo-metrics.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tiny-ceo-metrics-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-metrics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tiny-ceo
+    steps:
+      - uses: actions/checkout@v5
+      - name: Start disposable local app and create ephemeral secrets
+        run: bash ./run-local.sh
+      - name: Start actual private exporters and Prometheus
+        run: docker compose -f compose.yaml -f compose.metrics.yaml up -d --build
+      - name: Validate Prometheus configuration and rules
+        run: docker compose -f compose.yaml -f compose.metrics.yaml run --rm --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+      - name: Wait for application readiness
+        run: curl --fail --retry 20 --retry-all-errors --retry-delay 3 http://localhost:8080/health/ready
+      - name: Verify real metrics, idempotency and private ingress
+        run: python3 tests/e2e/metrics-smoke.py
+      - name: Diagnostic status on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.metrics.yaml ps
+      - name: Stop disposable CI stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.metrics.yaml stop || true
