@@ -4,30 +4,29 @@ import {Modal} from './Dialogs';
 import {ArtSprite} from './Sprite';
 import {StateBadge} from './StateBadge';
 import {titleCase} from './model';
+import {AppearanceEditor} from './AppearanceEditor';
+import type {AppearancePreference} from './appearance-model';
 import {destinationDetails,destinations,formatTimeout,normalizedStateName,orderedStates,policyDraft,policyInput,safeColour,type PolicyDraft} from './settings-model';
 
-export type Theme='bright'|'light'|'dark';
 type MutationProps={
   mutate:<T>(action:()=>Promise<T>)=>Promise<T|undefined>;
   busy:boolean;disabled:boolean;
 };
 type SettingsProps=MutationProps&{
-  settings?:OfficeSettings;theme:Theme;onTheme:(t:Theme)=>void;onClose:()=>void;error?:string;
+  settings?:OfficeSettings;appearanceFallback:AppearancePreference;onAppearancePreview:(value:AppearancePreference|undefined)=>void;onAppearanceRemember:(value:AppearancePreference)=>void;onClose:()=>void;error?:string;
 };
 type StateDraft=StateInput&{version?:string};
 const freshState=():StateDraft=>({id:crypto.randomUUID(),name:'',colour:'#5079A0',chatEligible:false,emailEligible:true,destination:'SOFA'});
 
-export function SettingsDialog({settings,theme,onTheme,onClose,error,mutate,busy,disabled}:SettingsProps) {
+export function SettingsDialog({settings,appearanceFallback,onAppearancePreview,onAppearanceRemember,onClose,error,mutate,busy,disabled}:SettingsProps) {
   const [tab,setTab]=useState<'states'|'team'|'appearance'>('states');
   return <Modal title="Office settings" onClose={onClose} wide error={error}>
     <nav className="settings-tabs" aria-label="Settings sections">
       {(['states','team','appearance'] as const).map(value=><button key={value} className={tab===value?'selected':''} aria-pressed={tab===value} onClick={()=>setTab(value)}>{value==='team'?'Team & timeouts':titleCase(value)}</button>)}
     </nav>
     <div className="settings-content">
-      {tab==='appearance'?<section className="settings-section">
-        <h3>Appearance</h3><p className="muted">Choose a theme for this device.</p>
-        <div className="theme-options">{(['bright','light','dark'] as Theme[]).map(t=><button key={t} className={`theme-chip ${t} ${theme===t?'selected':''}`} aria-pressed={theme===t} onClick={()=>onTheme(t)}>{titleCase(t)}</button>)}</div>
-      </section>:!settings?<p className="muted">Connect to your office to load availability and routing settings.</p>
+      {tab==='appearance'?<AppearanceEditor appearance={settings?.appearance} fallback={appearanceFallback} disabled={disabled} busy={busy} mutate={mutate} onPreview={onAppearancePreview} onRemember={onAppearanceRemember}/>
+      :!settings?<p className="muted">Connect to your office to load availability and routing settings.</p>
       :tab==='states'?<StateSettings states={settings.states} mutate={mutate} busy={busy} disabled={disabled}/>
       :<PolicyEditor value={settings.policies} states={settings.states} mutate={mutate} busy={busy} disabled={disabled}/>}
     </div>

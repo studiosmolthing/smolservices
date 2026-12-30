@@ -19,7 +19,8 @@ export type PolicySettings = {
   chatLimit: number; emailLimit: number; idleSeconds: number; disconnectSeconds: number;
   idleStateId: string; disconnectStateId: string; convertEnabled:boolean; endChatMode:EndChatMode; version: string;
 };
-export type OfficeSettings = {states: StateDefinition[]; policies: PolicySettings};
+export type AppearanceSettings = {theme:'LIGHT'|'BRIGHT'|'DARK';accentColor:string;version:string};
+export type OfficeSettings = {states: StateDefinition[]; policies: PolicySettings; appearance:AppearanceSettings};
 export type Snapshot = { birbs: Birb[]; tickets: Ticket[]; settings: OfficeSettings };
 export type Channel = 'CHAT' | 'EMAIL';
 export type NewTicket = {
@@ -29,7 +30,8 @@ export type NewTicket = {
 const birbFields = 'id name species colour state connected atDesk idleDueAt disconnectDueAt room x y version chatUsed emailUsed chatMax emailMax';
 const stateFields = 'id name colour core chatEligible emailEligible destination version';
 const policyFields = 'chatLimit emailLimit idleSeconds disconnectSeconds idleStateId disconnectStateId convertEnabled endChatMode version';
-const settingsFields = `states { ${stateFields} } policies { ${policyFields} }`;
+const appearanceFields = 'theme accentColor version';
+const settingsFields = `states { ${stateFields} } policies { ${policyFields} } appearance { ${appearanceFields} }`;
 const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId assigneeName offerId offeredBirbId version messages { id sender senderName body }';
 async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch(path, {
@@ -100,6 +102,11 @@ export const api = {
     return (await graph<{deleteState: OfficeSettings}>(`mutation($stateId:ID!,$version:String!) {
       deleteState(stateId:$stateId,version:$version) { ${settingsFields} }
     }`, {stateId:state.id,version:state.version}, AbortSignal.timeout(15000))).deleteState;
+  },
+  async updateAppearance(input:AppearanceSettings) {
+    return (await graph<{updateAppearance:AppearanceSettings}>(`mutation($theme:String!,$accentColor:String!,$version:String!) {
+      updateAppearance(theme:$theme,accentColor:$accentColor,version:$version) { ${appearanceFields} }
+    }`,input,AbortSignal.timeout(15000))).updateAppearance;
   },
   async updatePolicies(input: PolicySettings) {
     return (await graph<{updatePolicies: PolicySettings}>(`mutation($chatLimit:Int!,$emailLimit:Int!,$idleSeconds:Int!,$disconnectSeconds:Int!,$idleStateId:String!,$disconnectStateId:String!,$version:String!,$convertEnabled:Boolean,$endChatMode:String) {
