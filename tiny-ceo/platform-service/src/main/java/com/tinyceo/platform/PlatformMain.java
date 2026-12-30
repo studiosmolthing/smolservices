@@ -1,0 +1,189 @@
+package com.tinyceo.platform;
+
+import io.grpc.Server;
+import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptors;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.vertx.core.Vertx;
+import io.vertx.core.http.HttpServerRequest;
+import io.vertx.core.json.JsonObject;
+import io.vertx.ext.web.Router;
+import io.vertx.ext.web.RoutingContext;
+import io.vertx.ext.web.handler.BodyHandler;
+
+import java.net.URI;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+
+import static com.tinyceo.platform.Access.*;
+
+/** HTTP session bootstrap and private gRPC server, using one database source of truth. */
+public final class PlatformMain {
+    private final Vertx vertx;
+    private final Database database;
+    private final Access access;
+    private final boolean secureCookie;
+    private final String publicOrigin;
+    private final ExecutorService executor;
+
+    PlatformMain(Vertx vertx,Database db,boolean secureCookie,String publicOrigin,ExecutorService executor) {
+        this.vertx=vertx;
+        this.database=db;
+        this.access=new Access(db);
+        this.secureCookie=secureCookie;
+        this.publicOrigin=publicOrigin;
+        this.executor=executor;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Database db=new Database(env("DB_URL"),env("DB_USER"),env("DB_PASSWORD"));
+        String workerToken=env("WORKER_TOKEN");
+        if (workerToken.length()<32) throw new IllegalArgumentException("WORKER_TOKEN must contain at least 32 characters");
+        db.migrate();
+
+        Vertx vertx=Vertx.vertx();
+        ExecutorService executor=Executors.newVirtualThreadPerTaskExecutor();
+        GrpcServices grpc=new GrpcServices(db,workerToken);
+        Server server=ServerBuilder.forPort(port("GRPC_PORT","9090"))
+            .maxInboundMessageSize(16_384).executor(executor)
+            .addService(ServerInterceptors.intercept(grpc.office(),grpc))
+            .addService(ServerInterceptors.intercept(grpc.tickets(),grpc))
+            .addService(ServerInterceptors.intercept(grpc.routing(),grpc))
+            .build().start();
+        try {
+            int httpPort=port("HTTP_PORT",System.getenv().getOrDefault("PORT","8080"));
+            PlatformMain platform=new PlatformMain(vertx,db,
+                Boolean.parseBoolean(System.getenv().getOrDefault("COOKIE_SECURE","true")),
+                System.getenv("PUBLIC_ORIGIN"),executor);
+            vertx.createHttpServer().requestHandler(platform.router())
+                .listen(httpPort).toCompletionStage().toCompletableFuture().join();
+            Runtime.getRuntime().addShutdownHook(new Thread(()->{
+                server.shutdown();
+                vertx.close();
+                executor.shutdown();
+            }));
+            System.out.println("platform-service ready");
+        } catch (RuntimeException e) {
+            server.shutdownNow();
+            vertx.close();
+            executor.shutdown();
+            throw e;
+        }
+    }
+
+    Router router() {
+        Router router=Router.router(vertx);
+        router.get("/health/ready").handler(ctx->{
+            async(ctx,()->{
+                database.tx(c->Database.one(c,"SELECT 1",r->r.getInt(1)));
+                return null;
+            }, ignored->json(ctx,200,new JsonObject().put("status","UP")));
+        });
+        router.post("/api/v1/guest-sessions").handler(this::unsafeRequest)
+            .handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
+                String current=cookie(ctx.request(),OFFICE_COOKIE);
+                async(ctx,()->access.guest(current),session->sessionResponse(ctx,OFFICE_COOKIE,session));
+            });
+        router.post("/api/v1/customer-sessions").handler(this::unsafeRequest)
+            .handler(BodyHandler.create().setBodyLimit(2048)).handler(ctx->{
+                String office=cookie(ctx.request(),OFFICE_COOKIE),customer=cookie(ctx.request(),CUSTOMER_COOKIE);
+                async(ctx,()->access.customer(office,customer),session->sessionResponse(ctx,CUSTOMER_COOKIE,session));
+            });
+        router.route().failureHandler(ctx->json(ctx,ctx.statusCode()>0?ctx.statusCode():500,
+            new JsonObject().put("error","Request failed")));
+        router.route().handler(ctx->json(ctx,404,new JsonObject().put("error","Not found")));
+        return router;
+    }
+
+    private void unsafeRequest(RoutingContext ctx) {
+        HttpServerRequest req=ctx.request();
+        String origin=req.getHeader("Origin"), contentType=req.getHeader("Content-Type");
+        // Non-simple custom header forces cross-origin fetch to preflight, which this service does not allow.
+        // Also validate Origin when present; non-browser API clients may omit it.
+        if (!"1".equals(req.getHeader("X-Tiny-Request")) || !allowedOrigin(req,origin)
+                || contentType==null || !contentType.split(";")[0].strip().equalsIgnoreCase("application/json")) {
+            json(ctx,403,new JsonObject().put("error","Same-origin JSON request required"));
+            return;
+        }
+        ctx.next();
+    }
+
+    private boolean allowedOrigin(HttpServerRequest req,String origin) {
+        if (origin==null) return true;
+        if (publicOrigin!=null && !publicOrigin.isBlank()) return publicOrigin.equals(origin);
+        try {
+            URI parsed=URI.create(origin);
+            String scheme=parsed.getScheme(), host=req.getHeader("Host");
+            return host!=null && host.equalsIgnoreCase(parsed.getRawAuthority())
+                && parsed.getUserInfo()==null && parsed.getRawQuery()==null && parsed.getRawFragment()==null
+                && (parsed.getRawPath()==null || parsed.getRawPath().isEmpty())
+                && ("https".equals(scheme) || (!secureCookie && "http".equals(scheme)));
+        } catch (IllegalArgumentException e) { return false; }
+    }
+
+    private void sessionResponse(RoutingContext ctx,String cookie,Session session) {
+        ctx.response().putHeader("Set-Cookie",cookie+"="+session.token()+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="
+            +SESSION_SECONDS+(secureCookie?"; Secure":""));
+        json(ctx,200,new JsonObject().put("ok",true).put("workspaceId",session.actor().workspace().toString()));
+    }
+
+    private static String cookie(HttpServerRequest req,String name) {
+        String header=req.getHeader("Cookie");
+        if (header==null || header.length()>4096) return null;
+        String result=null;
+        for (String pair:header.split(";")) {
+            String[] parts=pair.strip().split("=",2);
+            if (parts.length==2 && parts[0].equals(name)) {
+                if (result!=null) return null;
+                result=parts[1];
+            }
+        }
+        return result;
+    }
+
+    private <T> void async(RoutingContext ctx,Supplier<T> task,java.util.function.Consumer<T> success) {
+        io.vertx.core.Context context=Vertx.currentContext();
+        executor.submit(()->{
+            try {
+                T result=task.get();
+                context.runOnContext(ignored->success.accept(result));
+            } catch (RuntimeException e) {
+                context.runOnContext(ignored->{
+                    int status=e instanceof StatusRuntimeException grpc?code(grpc.getStatus()):500;
+                    json(ctx,status,new JsonObject().put("error",status==500?"Operation failed":"Request rejected"));
+                });
+            }
+        });
+    }
+
+    private static int code(Status status) {
+        return switch(status.getCode()) {
+            case UNAUTHENTICATED -> 401;
+            case PERMISSION_DENIED -> 403;
+            case INVALID_ARGUMENT -> 400;
+            case RESOURCE_EXHAUSTED -> 429;
+            case ABORTED, FAILED_PRECONDITION, ALREADY_EXISTS -> 409;
+            case NOT_FOUND -> 404;
+            default -> 500;
+        };
+    }
+
+    private static void json(RoutingContext ctx,int status,JsonObject body) {
+        if (!ctx.response().ended()) {
+            ctx.response().setStatusCode(status).putHeader("Content-Type","application/json")
+                .putHeader("Cache-Control","no-store").putHeader("X-Content-Type-Options","nosniff").end(body.encode());
+        }
+    }
+
+    private static String env(String key) {
+        String value=System.getenv(key);
+        if (value==null || value.isBlank()) throw new IllegalArgumentException("Missing "+key);
+        return value;
+    }
+
+    private static int port(String key,String fallback) {
+        return Integer.parseInt(System.getenv().getOrDefault(key,fallback));
+    }
+}
