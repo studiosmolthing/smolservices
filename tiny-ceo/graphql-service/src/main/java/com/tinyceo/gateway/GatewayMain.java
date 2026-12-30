@@ -144,14 +144,18 @@ public final class GatewayMain {
     }
 
     static String cookie(String raw, String key) {
-        if (raw == null) return null;
+        if (raw == null || raw.length() > 4096) return null;
         String found = null;
         for (String pair : raw.split(";")) {
             int equals = pair.indexOf('=');
-            if (equals < 0 || !key.equals(pair.substring(0, equals).trim())) continue;
-            var value = pair.substring(equals + 1).trim();
-            // Reject ambiguity or malformed tokens without ever logging their contents.
-            if (found != null || !value.matches("[A-Za-z0-9_-]{43}")) return null;
+            String name = (equals < 0 ? pair : pair.substring(0, equals)).trim();
+            if (!key.equals(name)) continue;
+            if (equals < 0 || found != null) return null;
+            String value = pair.substring(equals + 1).trim();
+            // Accept paired legacy quotes only around the exact opaque token; never log values.
+            if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\""))
+                value = value.substring(1, value.length() - 1);
+            if (!value.matches("[A-Za-z0-9_-]{43}")) return null;
             found = value;
         }
         return found;

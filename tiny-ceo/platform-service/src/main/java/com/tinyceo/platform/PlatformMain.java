@@ -146,15 +146,24 @@ public final class PlatformMain {
     }
 
     static String cookie(HttpServerRequest req,String name) {
-        String header=req.getHeader("Cookie");
-        if (header==null || header.length()>4096) return null;
+        return parseCookie(String.join("; ",req.headers().getAll("Cookie")),name);
+    }
+
+    static String parseCookie(String raw,String name) {
+        if (raw==null || raw.length()>4096) return null;
         String result=null;
-        for (String pair:header.split(";")) {
-            String[] parts=pair.strip().split("=",2);
-            if (parts.length==2 && parts[0].equals(name)) {
-                if (result!=null) return null;
-                result=parts[1];
-            }
+        for (String pair:raw.split(";")) {
+            int equals=pair.indexOf('=');
+            String key=(equals<0?pair:pair.substring(0,equals)).trim();
+            if (!name.equals(key)) continue;
+            // A named malformed pair or a duplicate anywhere in the header is ambiguous.
+            if (equals<0 || result!=null) return null;
+            String value=pair.substring(equals+1).trim();
+            // JDK's RFC 2965 CookieManager quotes valid opaque tokens and emits $Version/$Path/$Domain fields.
+            if (value.length()>=2 && value.startsWith("\"") && value.endsWith("\""))
+                value=value.substring(1,value.length()-1);
+            if (!value.matches("[A-Za-z0-9_-]{43}")) return null;
+            result=value;
         }
         return result;
     }
