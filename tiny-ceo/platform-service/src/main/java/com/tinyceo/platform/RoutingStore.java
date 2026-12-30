@@ -30,7 +30,9 @@ final class RoutingStore {
                         OR (NOT bs.connected AND bs.disconnect_due_at<=UTC_TIMESTAMP(3))
                         OR (bs.connected AND NOT bs.at_desk AND bs.idle_due_at<=UTC_TIMESTAMP(3))))
                 OR EXISTS(SELECT 1 FROM tickets t WHERE t.workspace_id=w.workspace_id AND t.channel='CHAT'
-                    AND t.chat_active AND t.status<>'CLOSED' AND t.chat_inactive_at<=UTC_TIMESTAMP(3)))
+                    AND t.chat_active AND t.status<>'CLOSED' AND t.chat_inactive_at<=UTC_TIMESTAMP(3))
+                OR EXISTS(SELECT 1 FROM tickets t WHERE t.workspace_id=w.workspace_id
+                    AND t.routing_phase='QUEUED' AND t.offer_retry_at<=UTC_TIMESTAMP(3)))
             ORDER BY w.updated_at,w.workspace_id LIMIT 50
             """,row->uuid(row,"workspace_id")));
         int result = 0;
@@ -41,6 +43,12 @@ final class RoutingStore {
                 tickets.expireInactiveChats(c,workspace);
                 presence.processDue(c,workspace);
                 tickets.expireOffers(c,workspace);
+                // Consume due retry timestamps once. If no capacity is available, normal
+                // eligibility/capacity events will wake the ticket instead of a tight timer loop.
+                execute(c,"""
+                    UPDATE tickets SET offer_retry_at=NULL WHERE workspace_id=?
+                    AND routing_phase='QUEUED' AND offer_retry_at<=UTC_TIMESTAMP(3)
+                    """,workspace);
                 int assigned = drainChannel(c,workspace,"CHAT")+drainChannel(c,workspace,"EMAIL");
                 // Rotation prevents older busy workspaces from starving later ones.
                 execute(c,"UPDATE workspaces SET updated_at=UTC_TIMESTAMP(3) WHERE workspace_id=?",workspace);
@@ -53,15 +61,18 @@ final class RoutingStore {
     private static int drainChannel(Connection c, UUID workspace, String channel) throws SQLException {
         int routed=0;
         while (routed<10) {
+            Cursor cursor=exists(one(c,"""
+                SELECT last_birb_id,eligibility_version FROM routing_cursor WHERE workspace_id=? AND channel=?
+                """,r->new Cursor(uuid(r,"last_birb_id"),r.getLong("eligibility_version")),workspace,channel),"Routing cursor unavailable");
             Pending pending=one(c,"""
                 SELECT ticket_id,version FROM tickets
                 WHERE workspace_id=? AND channel=? AND routing_phase='QUEUED' AND status IN ('NEW','OPEN')
                 AND birb_id IS NULL AND (channel='EMAIL' OR (chat_active AND chat_inactive_at>UTC_TIMESTAMP(3)))
+                AND (offer_eligibility_version<>? OR (offer_attempts<? AND offer_retry_at IS NULL))
                 ORDER BY created_at,ticket_id LIMIT 1
-                """,r->new Pending(uuid(r,"ticket_id"),r.getLong("version")),workspace,channel);
+                """,r->new Pending(uuid(r,"ticket_id"),r.getLong("version")),workspace,channel,
+                cursor.eligibilityVersion(),OfferRetry.MAX_ATTEMPTS);
             if (pending==null) break;
-            Cursor cursor=exists(one(c,"SELECT last_birb_id FROM routing_cursor WHERE workspace_id=? AND channel=?",
-                r->new Cursor(uuid(r,"last_birb_id")),workspace,channel),"Routing cursor unavailable");
             UUID birb=one(c,"""
                 SELECT b.birb_id FROM birbs b
                 JOIN states s ON s.workspace_id=b.workspace_id AND s.state_id=b.state_id
@@ -83,9 +94,11 @@ final class RoutingStore {
                 FROM policies WHERE workspace_id=?
                 """,workspace,offer,pending.id(),birb,channel,workspace);
             execute(c,"""
-                UPDATE tickets SET active_offer_id=?,routing_phase='OFFERED',version=version+1
+                UPDATE tickets SET active_offer_id=?,routing_phase='OFFERED',version=version+1,
+                    offer_attempts=IF(offer_eligibility_version=?,offer_attempts+1,1),
+                    offer_eligibility_version=?,offer_retry_at=NULL
                 WHERE workspace_id=? AND ticket_id=?
-                """,offer,workspace,pending.id());
+                """,offer,cursor.eligibilityVersion(),cursor.eligibilityVersion(),workspace,pending.id());
             execute(c,"UPDATE routing_cursor SET last_birb_id=? WHERE workspace_id=? AND channel=?",birb,workspace,channel);
             event(c,workspace,pending.id(),"ticket",pending.version()+1,"TICKET_OFFERED");
             routed++;
@@ -98,6 +111,6 @@ final class RoutingStore {
         return routed;
     }
 
-    private record Cursor(UUID last) {}
+    private record Cursor(UUID last,long eligibilityVersion) {}
     private record Pending(UUID id,long version) {}
 }

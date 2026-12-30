@@ -5,7 +5,7 @@ export type Birb = {
 };
 export type ChatMessage = { id: string; sender: string; body: string };
 export type Ticket = {
-  id: string; channel: string; chatActive: boolean; status: string; routingPhase: string; subject: string;
+  id: string; channel: string; chatActive: boolean; retryPaused: boolean; status: string; routingPhase: string; subject: string;
   birbId: string; offerId: string; offeredBirbId: string; version: string; messages: ChatMessage[];
 };
 export type Snapshot = { birbs: Birb[]; tickets: Ticket[] };
@@ -15,7 +15,7 @@ export type NewTicket = {
   customerName: string; customerEmail: string; subject: string; message: string;
 };
 const birbFields = 'id name species colour state connected atDesk room x y version chatUsed emailUsed chatMax emailMax';
-const ticketFields = 'id channel chatActive status routingPhase subject birbId offerId offeredBirbId version messages { id sender body }';
+const ticketFields = 'id channel chatActive retryPaused status routingPhase subject birbId offerId offeredBirbId version messages { id sender body }';
 async function post(path: string, body: unknown, signal?: AbortSignal) {
   const response = await fetch(path, {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',

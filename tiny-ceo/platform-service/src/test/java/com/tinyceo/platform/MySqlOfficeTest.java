@@ -100,6 +100,13 @@ class MySqlOfficeTest {
         db.tx(c->Database.execute(c,"UPDATE offers SET expires_at=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP(3)) WHERE workspace_id=? AND offer_id=?",
             guest.actor().workspace(),UUID.fromString(offered.getOfferId())));
         routing.drain();
+        Snapshot waiting=office.snapshot(token);
+        assertEquals("QUEUED",waiting.getTickets(0).getRoutingPhase());
+        assertEquals(0,waiting.getBirbs(0).getChatUsed());
+        // Advance the durable backoff instead of sleeping or bypassing the worker timer path.
+        db.tx(c->Database.execute(c,"UPDATE tickets SET offer_retry_at=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP(3)) WHERE workspace_id=? AND ticket_id=?",
+            guest.actor().workspace(),UUID.fromString(offered.getId())));
+        routing.drain();
         Snapshot retry=office.snapshot(token);
         Ticket reoffered=retry.getTickets(0);
         assertNotEquals(offered.getOfferId(),reoffered.getOfferId());

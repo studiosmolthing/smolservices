@@ -33,6 +33,7 @@ final class PresenceStore {
             version(r.getExpectedVersion(),before.getVersion());
             if (before.getConnected()==r.getConnected()) return before;
 
+            var eligibleBefore=OfferRetry.eligibility(c,workspace,id);
             // Closing stops virtual heartbeats immediately, then the configured state is applied at the deadline.
             // Opening cancels disconnect but never restores a previous availability state.
             execute(c,"""
@@ -47,7 +48,7 @@ final class PresenceStore {
                 """,r.getConnected(),r.getConnected(),r.getConnected(),r.getConnected(),workspace,id);
             bump(c,workspace,id,before.getVersion(),"BIRB_LAPTOP_CONNECTION_CHANGED");
             tickets.releaseIneligibleOffers(c,workspace,id);
-            wakeBoth(c,workspace);
+            OfferRetry.wakeImprovements(c,workspace,id,eligibleBefore);
             return OfficeStore.birb(c,workspace,id);
         });
     }
@@ -106,6 +107,7 @@ final class PresenceStore {
      */
     static void applyState(Connection c,UUID workspace,UUID id,Birb before,UUID stateId,String state,
                            String eventType,boolean timeout,TicketStore tickets) throws SQLException {
+        var eligibleBefore=OfferRetry.eligibility(c,workspace,id);
         UUID destination=state.equals("ONLINE")?null:breakSpot(c,workspace,id,state.equals("AWAY")?"COFFEE":"SOFA");
         execute(c,"""
             UPDATE birbs SET state_id=?,destination_id=?,version=version+1 WHERE workspace_id=? AND birb_id=?
@@ -117,7 +119,7 @@ final class PresenceStore {
             WHERE workspace_id=? AND birb_id=?
             """,destination==null,timeout&&eventType.equals("BIRB_DISCONNECT_TIMEOUT"),workspace,id);
         tickets.releaseIneligibleOffers(c,workspace,id);
-        wakeBoth(c,workspace);
+        OfferRetry.wakeImprovements(c,workspace,id,eligibleBefore);
         event(c,workspace,id,"birb",before.getVersion()+1,eventType);
     }
 

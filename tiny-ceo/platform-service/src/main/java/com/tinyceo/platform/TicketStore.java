@@ -21,10 +21,13 @@ final class TicketStore {
     private static final Pattern DEMO_EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.test$", Pattern.CASE_INSENSITIVE);
     private static final String TICKETS = """
         SELECT t.ticket_id,t.channel,t.status,t.routing_phase,t.subject,t.birb_id,t.active_offer_id,t.version,t.chat_active,
-               CASE WHEN t.routing_phase='OFFERED' THEN o.birb_id ELSE NULL END AS offered_birb_id
+               CASE WHEN t.routing_phase='OFFERED' THEN o.birb_id ELSE NULL END AS offered_birb_id,
+               (t.routing_phase='QUEUED' AND t.offer_attempts>=%d
+                 AND t.offer_eligibility_version=rc.eligibility_version) AS retry_paused
         FROM tickets t LEFT JOIN offers o ON o.workspace_id=t.workspace_id AND o.offer_id=t.active_offer_id
+        JOIN routing_cursor rc ON rc.workspace_id=t.workspace_id AND rc.channel=t.channel
         WHERE t.workspace_id=?
-        """;
+        """.formatted(OfferRetry.MAX_ATTEMPTS);
     private static final String MESSAGES = """
         SELECT message_id,ticket_id,sender_type,body
         FROM messages WHERE workspace_id=?
@@ -148,11 +151,11 @@ final class TicketStore {
             version(r.getExpectedVersion(),t.getVersion());
             if (!t.getOfferId().isEmpty()) {
                 Offer offer = exists(offer(c,workspace,parseId(t.getOfferId())),"Offer not found");
-                releaseCapacity(c,workspace,offer,"RELEASED");
+                releaseCapacity(c,workspace,offer,"RELEASED",true);
             }
             execute(c,"""
                 UPDATE tickets SET status='CLOSED',routing_phase='NONE',active_offer_id=NULL,
-                    chat_active=FALSE,chat_inactive_at=NULL,version=version+1
+                    chat_active=FALSE,chat_inactive_at=NULL,offer_retry_at=NULL,version=version+1
                 WHERE workspace_id=? AND ticket_id=?
                 """,workspace,ticketId);
             event(c,workspace,ticketId,"ticket",t.getVersion()+1,"TICKET_CLOSED");
@@ -218,9 +221,9 @@ final class TicketStore {
         for(Inactive inactive:due) {
             boolean assigned=inactive.phase().equals("ASSIGNED");
             if(inactive.phase().equals("OFFERED"))
-                releaseCapacity(c,workspace,exists(offer(c,workspace,inactive.offer()),"Offer not found"),"RELEASED");
+                releaseCapacity(c,workspace,exists(offer(c,workspace,inactive.offer()),"Offer not found"),"RELEASED",false);
             execute(c,"""
-                UPDATE tickets SET chat_active=FALSE,chat_inactive_at=NULL,version=version+1,
+                UPDATE tickets SET chat_active=FALSE,chat_inactive_at=NULL,offer_retry_at=NULL,version=version+1,
                     routing_phase=IF(?,'ASSIGNED','NONE'),active_offer_id=IF(?,active_offer_id,NULL)
                 WHERE workspace_id=? AND ticket_id=?
                 """,assigned,assigned,workspace,inactive.id());
@@ -240,15 +243,18 @@ final class TicketStore {
     private void requeue(Connection c, UUID workspace, Offer offer, String status) throws SQLException {
         Ticket t = ticket(c,workspace,offer.ticket());
         if (!t.getRoutingPhase().equals("OFFERED") || !t.getOfferId().equals(offer.id().toString())) return;
-        releaseCapacity(c,workspace,offer,status);
+        releaseCapacity(c,workspace,offer,status,false);
         execute(c,"""
-             UPDATE tickets SET routing_phase='QUEUED',active_offer_id=NULL,version=version+1
+             UPDATE tickets SET routing_phase='QUEUED',active_offer_id=NULL,version=version+1,
+                 offer_retry_at=IF(offer_attempts>=?,NULL,
+                    TIMESTAMPADD(SECOND,IF(offer_attempts<=1,5,15),UTC_TIMESTAMP(3)))
              WHERE workspace_id=? AND ticket_id=?
-             """,workspace,offer.ticket());
+             """,OfferRetry.MAX_ATTEMPTS,workspace,offer.ticket());
         event(c,workspace,offer.ticket(),"ticket",t.getVersion()+1,"OFFER_"+status);
     }
 
-    private static void releaseCapacity(Connection c, UUID workspace, Offer offer, String status) throws SQLException {
+    private static void releaseCapacity(Connection c, UUID workspace, Offer offer, String status,
+                                        boolean explicitClose) throws SQLException {
         if (offer.released()) return;
         int released = execute(c,"""
             UPDATE offers SET status=?,released_at=UTC_TIMESTAMP(3),version=version+1
@@ -259,7 +265,11 @@ final class TicketStore {
                 UPDATE channel_capacity SET used=used-1 WHERE workspace_id=? AND birb_id=? AND channel=? AND used>0
                 """,workspace,offer.birb(),offer.channel());
             require(updated==1,"Capacity invariant violated");
-            wakeRouting(c,workspace,offer.channel());
+            // Automatic expiry/ineligibility releases wake ordinary queued work but never
+            // reset an exhausted ticket's retry budget. Explicit close frees real capacity.
+            if (explicitClose && eligible(c,workspace,offer.birb(),offer.channel()))
+                OfferRetry.eligibilityImproved(c,workspace,offer.channel());
+            else wakeRouting(c,workspace,offer.channel());
         }
     }
 
@@ -284,7 +294,7 @@ final class TicketStore {
     private static Ticket.Builder map(ResultSet r) throws SQLException {
         return Ticket.newBuilder().setId(id(r,"ticket_id")).setChannel(r.getString("channel"))
             .setStatus(r.getString("status")).setRoutingPhase(r.getString("routing_phase"))
-            .setChatActive(r.getBoolean("chat_active"))
+            .setChatActive(r.getBoolean("chat_active")).setRetryPaused(r.getBoolean("retry_paused"))
             .setSubject(Objects.toString(r.getString("subject"),"")).setBirbId(id(r,"birb_id"))
             .setOfferId(id(r,"active_offer_id")).setOfferedBirbId(id(r,"offered_birb_id")).setVersion(r.getLong("version"));
     }
