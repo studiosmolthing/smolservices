@@ -1,6 +1,7 @@
 package com.tinyceo.platform;
 
 import io.grpc.Status;
+import com.tinyceo.telemetry.Metrics;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,10 +33,12 @@ final class Access {
 
     Access(Database db, GuestLimits limits) { this.db = db; this.limits = limits; }
 
+    private record GuestAdmission(Session session,boolean created) {}
+
     Session guest(String current) {
-        return db.tx(c -> {
+        GuestAdmission admission=db.tx(c -> {
             Actor existing = lookup(c, current, OFFICE);
-            if (existing != null) return new Session(current, existing);
+            if (existing != null) return new GuestAdmission(new Session(current, existing),false);
 
             limits.reserveGuest(c);
             UUID account = UUID.randomUUID(), workspace = UUID.randomUUID();
@@ -43,8 +46,11 @@ final class Access {
             execute(c, "INSERT INTO workspaces(workspace_id,account_id,generation) VALUES (?,?,1)", workspace, account);
             execute(c, "UPDATE accounts SET active_workspace_id=? WHERE account_id=?", workspace, account);
             seed(c, workspace);
-            return new Session(issue(c, account, workspace, OFFICE), new Actor(account, workspace));
+            return new GuestAdmission(new Session(issue(c, account, workspace, OFFICE), new Actor(account, workspace)),true);
         });
+        Metrics.INSTANCE.increment(Metrics.Counter.OFFICE_BOOTSTRAPS);
+        if(admission.created())Metrics.INSTANCE.increment(Metrics.Counter.GUEST_ADMISSIONS);
+        return admission.session();
     }
 
     /** One reset per synthetic Public account; keep the old workspace retired for retention cleanup. */

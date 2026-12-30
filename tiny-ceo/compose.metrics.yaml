@@ -1,0 +1,31 @@
+# Opt-in local metrics. The service listeners are private; the UI binds to host loopback only.
+services:
+  platform-service:
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_BIND: 0.0.0.0
+  graphql-service:
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_BIND: 0.0.0.0
+  event-worker:
+    environment:
+      METRICS_ENABLED: "true"
+      METRICS_BIND: 0.0.0.0
+  prometheus:
+    image: prom/prometheus:v3.13.6
+    ports:
+      - "127.0.0.1:9091:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=256MB
+    volumes:
+      - ./infra/compose/metrics/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/compose/metrics/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - metrics-data:/prometheus
+    restart: on-failure
+    mem_limit: 256m
+volumes:
+  metrics-data:

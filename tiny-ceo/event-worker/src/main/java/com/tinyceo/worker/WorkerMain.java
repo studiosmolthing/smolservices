@@ -1,6 +1,7 @@
 package com.tinyceo.worker;
 
 import com.tinyceo.contracts.Empty;
+import com.tinyceo.telemetry.Metrics;
 import com.tinyceo.contracts.RoutingRpcGrpc;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
@@ -48,6 +49,7 @@ public final class WorkerMain {
             main.interrupt();
         }));
 
+        Metrics.startIfEnabled();
         try {
             if (cdc == null) {
                 System.out.println("Routing worker started (durable database polling)");
@@ -79,8 +81,15 @@ public final class WorkerMain {
         }
 
         synchronized void run() {
-            int routed = stub.withDeadlineAfter(10, TimeUnit.SECONDS)
-                .drainPending(Empty.getDefaultInstance()).getRouted();
+            int routed;
+            try {
+                routed = stub.withDeadlineAfter(10, TimeUnit.SECONDS).drainPending(Empty.getDefaultInstance()).getRouted();
+            } catch(RuntimeException failure) {
+                Metrics.INSTANCE.increment(Metrics.Counter.ROUTING_DRAINS_FAILURE);
+                throw failure;
+            }
+            Metrics.INSTANCE.increment(Metrics.Counter.ROUTING_DRAINS_SUCCESS);
+            Metrics.INSTANCE.add(Metrics.Counter.ROUTING_OFFERS,routed);
             if (routed > 0) System.out.println("Routing batch completed: " + routed + " offer(s)");
             if (failures > 0) System.out.println("Routing worker recovered");
             failures = 0;

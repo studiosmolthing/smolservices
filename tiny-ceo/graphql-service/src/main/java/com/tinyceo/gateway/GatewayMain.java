@@ -10,6 +10,7 @@ import graphql.schema.idl.SchemaGenerator;
 import graphql.schema.idl.SchemaParser;
 import io.grpc.ManagedChannelBuilder;
 import io.vertx.core.Vertx;
+import com.tinyceo.telemetry.Metrics;
 import io.vertx.core.VertxOptions;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.Router;
@@ -42,6 +43,11 @@ public final class GatewayMain {
         var graphQL = createGraphQL(platform);
         var vertx = Vertx.vertx(new VertxOptions().setWorkerPoolSize(16));
         var router = Router.router(vertx);
+        router.route().handler(ctx->{
+            long started=System.nanoTime();
+            ctx.addBodyEndHandler(ignored->Metrics.INSTANCE.recordHttp(ctx.response().getStatusCode(),System.nanoTime()-started));
+            ctx.next();
+        });
         router.get("/health/ready").handler(ctx -> respond(ctx, 200, new JsonObject().put("status", "ready")));
         router.post("/graphql")
             .handler(ctx -> {
@@ -76,6 +82,7 @@ public final class GatewayMain {
             channel.shutdownNow();
             vertx.close();
         }));
+        Metrics.startIfEnabled();
         System.out.println("GraphQL gateway ready");
     }
 
@@ -126,7 +133,11 @@ public final class GatewayMain {
         }
 
         // gRPC blocking stubs and GraphQL execution stay off the Vert.x event loop.
-        vertx.executeBlocking(() -> new JsonObject(graphQL.execute(input).toSpecification()), false)
+        vertx.executeBlocking(() -> {
+            var result=graphQL.execute(input);
+            Metrics.INSTANCE.recordGraphql(!result.getErrors().isEmpty());
+            return new JsonObject(result.toSpecification());
+        }, false)
             .onSuccess(result -> respond(ctx, 200, result))
             .onFailure(ignored -> respond(ctx, 503, error("The office is temporarily unavailable.")));
     }
