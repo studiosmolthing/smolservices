@@ -1,0 +1,16 @@
+{
+    admin off
+}
+
+{$TINY_CEO_HOST} {
+    # Applies to the entire site, including GraphQL, REST, PWA files and WebSockets.
+    # Do not add public exceptions: this is a private, synthetic preview.
+    basic_auth {
+        ceo {$TINY_CEO_BASIC_HASH}
+    }
+    header Strict-Transport-Security "max-age=86400"
+    reverse_proxy office-app:80 {
+        # Edge credentials must never reach the application or its logs.
+        header_up -Authorization
+    }
+}
