@@ -1,0 +1,70 @@
+# Password-protected HTTPS preview only. Always use run-vm.sh and its own project.
+# Do not deploy a public demo or attach the original office's database volume.
+x-bounded: &bounded
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  mysql:
+    <<: *bounded
+    mem_limit: 3g
+    cpus: 1.0
+  platform-service:
+    <<: *bounded
+    mem_limit: 2g
+    cpus: 1.25
+    environment:
+      COOKIE_SECURE: "true"
+      PUBLIC_DEMO: "false"
+      PUBLIC_ORIGIN: https://${TINY_CEO_HOST:?Configure .env.vm}
+      CEO_GOOGLE_CLIENT_ID: ""
+      CEO_GOOGLE_CLIENT_SECRET: ""
+      CEO_GOOGLE_SUBJECT: ""
+  graphql-service:
+    <<: *bounded
+    mem_limit: 1g
+    cpus: 0.75
+    environment:
+      PUBLIC_ORIGIN: https://${TINY_CEO_HOST:?Configure .env.vm}
+  event-worker:
+    <<: *bounded
+    mem_limit: 768m
+    cpus: 0.5
+  office-app:
+    <<: *bounded
+    mem_limit: 256m
+    cpus: 0.25
+    ports: !reset []
+    networks:
+      - default
+      - edge
+  caddy:
+    <<: *bounded
+    image: caddy:2.11.9-alpine
+    mem_limit: 256m
+    cpus: 0.5
+    depends_on:
+      - office-app
+    networks:
+      - edge
+    environment:
+      TINY_CEO_HOST: ${TINY_CEO_HOST:?Configure .env.vm}
+      TINY_CEO_BASIC_HASH: ${TINY_CEO_BASIC_HASH:?Configure .env.vm with a bcrypt hash}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/compose/Caddyfile.vm:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+networks:
+  edge:
+
+volumes:
+  caddy-data:
+  caddy-config:
