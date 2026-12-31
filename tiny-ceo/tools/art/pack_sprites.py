@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Verify, extract, or repack the canonical transparent birb PNG frames."""
+"""Verify or repack the canonical individual transparent birb PNG frames."""
 import argparse
 import hashlib
 import io
 import json
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
 
 from PIL import Image
 
@@ -28,37 +27,20 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_frames(name, bird, use_edits=False):
+def source_frames(name, bird):
     folder = SOURCE / name
     expected = {f"pose-{int(pose):03d}.png" for pose in bird["frames"]}
-    with ZipFile(folder / "poses.zip") as archive:
-        archived = set(archive.namelist())
-        if len(archive.namelist()) != len(archived) or not archived <= expected:
-            raise ValueError(f"{name}: archive contains unexpected pose IDs; preserve obsolete sources separately")
-        if not use_edits and archived != expected:
-            raise ValueError(f"{name}: source archive does not match manifest pose IDs")
-        result = {}
-        for filename in sorted(expected):
-            local = folder / filename
-            if use_edits and local.exists():
-                data = local.read_bytes()
-            elif filename in archived:
-                data = archive.read(filename)
-            else:
-                raise ValueError(f"{name}/{filename}: new pose PNG is missing")
-            with Image.open(io.BytesIO(data)) as source:
-                if source.mode != "RGBA" or source.size != (256, 192):
-                    raise ValueError(f"{name}/{filename}: expected 256x192 transparent RGBA PNG")
-            result[int(filename[5:-4])] = data
-        return result
-
-
-def unpack(name, frames):
-    for pose, data in frames.items():
-        path = SOURCE / name / f"pose-{pose:03d}.png"
-        if path.exists() and path.read_bytes() != data:
-            raise ValueError(f"{path}: not overwriting edited source")
-        path.write_bytes(data)
+    actual = {p.name for p in folder.glob("pose-*.png")}
+    if actual != expected:
+        raise ValueError(f"{name}: source PNGs do not match manifest IDs; move obsolete sources separately")
+    result = {}
+    for filename in sorted(expected):
+        data = (folder / filename).read_bytes()
+        with Image.open(io.BytesIO(data)) as source:
+            if source.mode != "RGBA" or source.size != (256, 192):
+                raise ValueError(f"{name}/{filename}: expected 256x192 transparent RGBA PNG")
+        result[int(filename[5:-4])] = data
+    return result
 
 
 def reduced(data, width, height):
@@ -95,19 +77,14 @@ def verify(manifest):
     print(f"Verified {total} original PNG poses and all runtime atlases/portraits.")
 
 
-def write_archive(name, frames):
-    path = SOURCE / name / "poses.zip"
-    with ZipFile(path, "w") as archive:
-        for pose, data in sorted(frames.items()):
-            info = ZipInfo(f"pose-{pose:03d}.png", date_time=(1980, 1, 1, 0, 0, 0))
-            archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
-
-
 def rebuild(manifest, version):
     w, h, cols = (manifest[k] for k in ("frameWidth", "frameHeight", "columns"))
     portraits = Image.new("RGBA", (len(manifest["birds"]) * w, h))
+    # Validate all original frames and finish every encoding before touching runtime files.
+    all_sources = {name: source_frames(name, bird) for name, bird in manifest["birds"].items()}
+    outputs = {}
     for index, (name, bird) in enumerate(manifest["birds"].items()):
-        frames = source_frames(name, bird, use_edits=True)
+        frames = all_sources[name]
         cells, slots, by_pixel = [], {}, {}
         for pose, data in sorted(frames.items()):
             image = reduced(data, w, h)
@@ -122,27 +99,27 @@ def rebuild(manifest, version):
         for slot, cell in enumerate(cells):
             atlas.paste(cell, (slot % cols * w, slot // cols * h))
         output = RUNTIME / bird["atlas"]
-        atlas.save(output, lossless=True, method=6)
-        bird.update(frames=slots, width=atlas.width, height=atlas.height, sha256=sha256(output.read_bytes()))
+        encoded = io.BytesIO()
+        atlas.save(encoded, format="WEBP", lossless=True, method=6)
+        outputs[output] = encoded.getvalue()
+        bird.update(frames=slots, width=atlas.width, height=atlas.height, sha256=sha256(outputs[output]))
         portraits.paste(cells[slots["8"]], (index*w, 0))
-        write_archive(name, frames)
-    portraits.save(RUNTIME / "portraits.webp", lossless=True, method=6)
+    encoded = io.BytesIO()
+    portraits.save(encoded, format="WEBP", lossless=True, method=6)
+    outputs[RUNTIME / "portraits.webp"] = encoded.getvalue()
     manifest["version"] = version
-    MANIFEST.write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
+    outputs[MANIFEST] = (json.dumps(manifest, separators=(",", ":")) + "\n").encode()
+    for path, data in outputs.items():
+        path.write_bytes(data)
     verify(manifest)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--unpack", action="store_true", help="extract individual editable PNG files without overwriting edits")
-    mode.add_argument("--rebuild", type=int, metavar="NEW_VERSION", help="repack edited sources, atlases and manifest")
+    parser.add_argument("--rebuild", type=int, metavar="NEW_VERSION", help="repack edited sources, atlases and manifest")
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text())
-    if args.unpack:
-        for name, bird in manifest["birds"].items():
-            unpack(name, source_frames(name, bird))
-    elif args.rebuild is not None:
+    if args.rebuild is not None:
         if args.rebuild <= manifest["version"]:
             parser.error("NEW_VERSION must be greater than the current manifest version")
         rebuild(manifest, args.rebuild)

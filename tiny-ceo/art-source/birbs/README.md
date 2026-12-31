@@ -1,3 +1,3 @@
 # Approved transparent source poses
 
-One ZIP per bird contains the separately named full-resolution PNG frames. Run `python tools/art/pack_sprites.py --unpack` from `tiny-ceo/` to extract them without overwriting edits. See [art workflow](../../docs/art/README.md).
+Each bird has a folder of independently editable 256 × 192 RGBA PNG frames, named by stable pose ID. See [art workflow](../../docs/art/README.md) for verification and rebuilding. Keep obsolete artwork outside the active source folders.
