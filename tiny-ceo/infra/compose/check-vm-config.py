@@ -39,8 +39,13 @@ require(len(host) <= 253 and len(labels) >= 2
         and re.fullmatch(r"[a-z][a-z0-9-]*", labels[-1])
         and labels[-1] not in {"localhost", "local", "internal", "invalid", "test", "example", "arpa"},
         "Set a publicly resolvable lowercase hostname, without scheme, port, or path.")
-require(re.fullmatch(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}",
-                     edge.get("TINY_CEO_BASIC_HASH") or "") is not None,
+# Compose config serializes literal dollar signs as pairs for re-interpolation.
+# Accept only the original bcrypt format or exactly its fully escaped rendering;
+# the original .env.vm is still used for runtime (never the rendered config).
+password_hash = edge.get("TINY_CEO_BASIC_HASH") or ""
+if password_hash.count("$$") == 3:
+    password_hash = password_hash.replace("$$", "$")
+require(re.fullmatch(r"\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}", password_hash) is not None,
         "Use a bcrypt password hash, not a plaintext password.")
 platform = services["platform-service"]["environment"]
 gateway = services["graphql-service"]["environment"]
