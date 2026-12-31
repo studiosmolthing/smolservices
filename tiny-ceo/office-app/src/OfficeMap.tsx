@@ -16,7 +16,7 @@ type Prop={
   moving?:Phaser.GameObjects.Image;started:number;
 };
 type Props={
-  room:string;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
+  room:string;immersive?:boolean;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
   recruitmentId?:string;onRecruitmentPresented:(id:string)=>void;onBirb:(id:string)=>void;onRecruit:()=>void;readOnly?:boolean;
 };
 const statusColors:Record<string,string>={ONLINE:'#B9F7BB',AWAY:'#FFE397',OFFLINE:'#E3E8ED'};
@@ -325,17 +325,26 @@ export function OfficeMap(props:Props){
       sceneRef.current=null;gameRef.current=null;game.destroy(true);layer.replaceChildren();
     };
   },[props.room,props.readOnly]);
+  // Fit the map to the actual visible game area; the canvas and label layer
+  // continue to share the same 4:3 bounds. Detail mode can pan in both axes.
+  useEffect(()=>{
+    const el=viewport.current;if(!el||!props.immersive)return;
+    const fit=()=>{if(el.clientWidth&&el.clientHeight)el.style.setProperty('--fit-map-width',`${Math.min(el.clientWidth,Math.floor(el.clientHeight*4/3))}px`);};
+    fit();const resize=new ResizeObserver(fit);resize.observe(el);
+    return()=>{resize.disconnect();el.style.removeProperty('--fit-map-width');};
+  },[props.immersive]);
   useEffect(()=>{
     const el=viewport.current;if(!el)return;
     const frame=requestAnimationFrame(()=>{
       const game=gameRef.current;if(game?.isBooted)game.scale.refresh();
       el.scrollLeft=detail?Math.max(0,(el.scrollWidth-el.clientWidth)/2):0;
+      el.scrollTop=detail&&props.immersive?Math.max(0,(el.scrollHeight-el.clientHeight)/2):0;
     });
     return()=>cancelAnimationFrame(frame);
-  },[detail,props.room]);
+  },[detail,props.room,props.immersive]);
   return <>
     <div className="map-view-controls"><button type="button" aria-pressed={!detail} onClick={()=>setDetail(false)}>Fit office</button><button type="button" aria-pressed={detail} onClick={()=>setDetail(true)}>Detail view</button>{detail&&<small>Swipe to explore the office</small>}</div>
-    <div className="office-map-viewport" ref={viewport}>
+    <div className={`office-map-viewport${detail?'':' fit'}`} ref={viewport}>
       <div className={`office-canvas ${detail?'detail':''}`} ref={element} aria-label={props.readOnly?"Read-only CEO office map":"Interactive birb office map. Tap a birb or occupied workstation for its inbox; tap furnishings for little animations. Keyboard alternatives below."}>
         <div className="office-label-layer" ref={labels}/>
       </div>
