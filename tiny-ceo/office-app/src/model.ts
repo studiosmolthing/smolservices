@@ -1,18 +1,27 @@
 export const varieties = [
   {species: 'cockatiel', colour: 'lutino', label: 'Butter yellow', name: 'Lulu'},
   {species: 'cockatiel', colour: 'grey', label: 'Pearl grey', name: 'Coco'},
-  {species: 'cockatiel', colour: 'white', label: 'Snow white', name: 'Mochi'},
-  {species: 'lovebird', colour: 'peach_mint', label: 'Peach & mint', name: 'Bibi'},
+  {species: 'cockatiel', colour: 'white', label: 'Snow white', name: 'Dudu'},
+  {species: 'cockatiel', colour: 'light_grey', label: 'Light grey', name: 'Bibi'},
+  {species: 'lovebird', colour: 'peach_mint', label: 'Peach & mint', name: 'Lovebird'},
   {species: 'lovebird', colour: 'sky_blue', label: 'Sky blue', name: 'Blue'},
   {species: 'lovebird', colour: 'yellow_green', label: 'Lime', name: 'Pip'},
-  {species: 'myna', colour: 'brown', label: 'Cocoa brown', name: 'Dudu'},
-  {species: 'crow', colour: 'charcoal', label: 'Charcoal', name: 'Bean'},
+  {species: 'myna', colour: 'brown', label: 'Cocoa brown', name: 'Myna'},
+  {species: 'crow', colour: 'charcoal', label: 'Charcoal', name: 'Crow'},
+  {species: 'pigeon', colour: 'classic', label: 'Classic city pigeon', name: 'Pigeon'},
 ] as const;
 export const states = ['ONLINE', 'AWAY', 'OFFLINE'] as const;
 export const titleCase = (str: string) => str.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, s => s.toUpperCase());
 export function spriteKey(species: string, colour: string): string {
   const key = species.toLowerCase() + '_' + colour.toLowerCase().replace(/[- ]/g, '_');
   return varieties.some(v => `${v.species}_${v.colour}` === key) ? key : 'cockatiel_lutino';
+}
+/** Existing furniture/bird atlas fallback while the approved atlas loads. */
+export function legacySpriteKey(species:string,colour:string):string {
+  const key=spriteKey(species,colour);
+  if(key==='cockatiel_light_grey')return 'cockatiel_grey';
+  if(key==='pigeon_classic')return 'cockatiel_lutino';
+  return key;
 }
 export type Tile = {x: number; y: number};
 type Rect = Tile & {w: number; h: number};

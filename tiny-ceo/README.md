@@ -71,3 +71,7 @@ npm test
 Keep the preview private until the [public demo safety requirements](docs/public-demo-safety.md) are met, including isolated synthetic data, secure hosting, outbox retention and disk guards. Public hosting and real Google OAuth login still require separate setup and verification.
 
 For an access-protected, persistent VM preview, see the [HTTPS VM setup](docs/private-vm-hosting.md). This keeps the preview database separate and does not enable a public demo.
+
+## Birb art
+
+The canonical [birb art workflow](docs/art/README.md) documents the approved PNG source poses, optimized WebP atlases, runtime manifest, and generator.

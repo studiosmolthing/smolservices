@@ -19,9 +19,9 @@ final class OfficeStore {
     private final TicketStore tickets;
 
     private static final Map<String, Set<String>> BREEDS = Map.of(
-        "cockatiel",Set.of("lutino","grey","white"),
+        "cockatiel",Set.of("lutino","grey","white","light_grey"),
         "lovebird",Set.of("peach_mint","sky_blue","yellow_green"),
-        "myna",Set.of("brown"),"crow",Set.of("charcoal"));
+        "myna",Set.of("brown"),"crow",Set.of("charcoal"),"pigeon",Set.of("classic"));
 
     private static final String BIRBS = """
         SELECT b.birb_id,b.name,b.breed,b.colour,s.name AS state,bs.connected,b.version,
