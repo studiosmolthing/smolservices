@@ -24,12 +24,37 @@ test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }finally{await cdp.detach();}
   }
+  if(testInfo.project.name==='mobile'){
+    const viewport=page.locator('.office-map-viewport'),canvas=page.locator('.office-canvas');
+    const dock=page.getByRole('navigation',{name:'Game controls'});
+    await page.getByRole('button',{name:/Play full screen/}).click();
+    await expect(page.locator('.roster')).toBeHidden();
+    await expect(dock).toBeVisible();
+    // Fit includes the entire room, with no page scrolling or clipping, in both orientations.
+    const fits=async()=>viewport.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1);
+    const portrait=page.viewportSize();
+    for(const size of [portrait,{width:844,height:390}]){
+      await page.setViewportSize(size);
+      await page.getByRole('button',{name:'Fit office'}).click();
+      await expect.poll(fits).toBe(true);
+      await expect.poll(()=>canvas.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThan(50);
+      const frame=await dock.boundingBox();
+      expect(frame.y+frame.height).toBeLessThanOrEqual(size.height);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
+      await page.getByRole('button',{name:'Detail view'}).click();
+      await expect.poll(()=>viewport.evaluate(el=>el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)).toBe(true);
+    }
+    await page.setViewportSize(portrait);
+    await page.getByRole('button',{name:/Exit game/}).click();
+    await expect(page.locator('.roster')).toBeVisible();
+  }
   await page.getByRole('button', {name: /Recruit birb/}).click();
   await page.getByPlaceholder('e.g. Lulu').fill('Lulu');
   await page.getByRole('button', {name: /Welcome aboard/}).click();
   await expect(page.locator('.birb-card')).toContainText('Lulu');
   await page.locator('.birb-card').getByRole('button', {name: 'Online', exact: true}).click();
   await expect(page.locator('.online-count')).toContainText('1 online');
+  if(testInfo.project.name==='mobile')await page.getByRole('button',{name:/Play full screen/}).click();
   await page.getByRole('button', {name: /Ask a birb/}).click();
   const chat = page.getByRole('region', {name: 'Ask a Birb'});
   await chat.getByPlaceholder('Your display name').fill('Demo');
@@ -55,6 +80,10 @@ test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
   await page.getByRole('button', {name: 'Confirm close'}).click();
   await expect(page.locator('.conversation')).toContainText('This ticket is closed');
   await page.getByRole('button', {name: 'Close', exact:true}).click();
+  if(testInfo.project.name==='mobile'){
+    await page.getByRole('navigation',{name:'Game controls'}).getByRole('button',{name:'Team',exact:true}).click();
+    await expect(page.locator('.roster')).toBeVisible();
+  }
   await expect(page.locator('.birb-card')).toContainText('0/5');
   await expect(page.locator('.map-ticket-alert:not([hidden])')).toHaveCount(0);
   await page.screenshot({path:testInfo.outputPath('real-office.png'),fullPage:true});
@@ -68,9 +97,12 @@ test('play Tiny CEO with the real backend', async ({ page }, testInfo) => {
   await page.screenshot({path:testInfo.outputPath('dark-office.png'),fullPage:true});
 });
 
-test('installed static PWA shell works offline without ticket data', async ({ page, context }) => {
+test('installed static PWA shell works offline without ticket data', async ({ page, context }, testInfo) => {
+  // Simulate the Safari standalone launch signal; actual Add to Home Screen is OS UI.
+  if(testInfo.project.name==='mobile')await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true,configurable:true}));
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('Office connected', {timeout: 30_000});
+  if(testInfo.project.name==='mobile')await expect(page.getByRole('navigation',{name:'Game controls'})).toBeVisible();
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.reload();
   await expect(page.getByRole('status')).toContainText('Office connected');
@@ -78,7 +110,7 @@ test('installed static PWA shell works offline without ticket data', async ({ pa
   await context.setOffline(true);
   try {
     await page.reload({waitUntil:'domcontentloaded'});
-    await expect(page.getByRole('heading', {name:'Tiny CEO'})).toBeVisible();
+    await expect(page.getByRole('heading', {name:testInfo.project.name==='mobile'?'Tiny CEO office':'Tiny CEO',exact:true})).toBeVisible();
     await expect(page.getByRole('status')).toContainText('Backend disconnected', {timeout: 15_000});
     await expect(page.getByRole('button', {name:/Recruit birb/})).toBeDisabled();
     expect(await page.evaluate(async () => {
