@@ -27,7 +27,7 @@ Open http://localhost:8080 when ready. Check startup with `curl -fsS http://loca
 - Recruit a birb, set them **Online**, change their profile and watch them walk to a desk. Tap props for a little fun.
 - Open **Ask a birb**, create a chat or email using a fictional `.test` email, then accept, reply and close the ticket in the Inbox.
 - Try custom states, laptop disconnect, idle timeouts, capacity, chat-to-email conversion and the light/dark theme. Reset the guest office only when you want a fresh one.
-- On mobile, install the PWA from your browser. Its static shell can work offline; server changes require connectivity.
+- **Mobile:** open the HTTPS app in Safari and use Share → Add to Home Screen (Open as Web App, if shown). On Android, use your browser’s Install app / Add to Home Screen option. Launch the installed app to open straight into game view; use **Play full screen** in a regular browser. Fit the whole room or swipe around in Detail view. **Exit game** or **Team** returns to office management. The static shell can work offline; server changes require connectivity. This is an in-app immersive view, not a request to hide browser chrome.
 
 ![Tiny CEO office with an online birb](docs/office-screenshot.webp)
 
