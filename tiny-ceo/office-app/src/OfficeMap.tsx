@@ -16,7 +16,7 @@ type Prop={
   moving?:Phaser.GameObjects.Image;started:number;
 };
 type Props={
-  room:string;immersive?:boolean;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
+  room:string;immersive?:boolean;interactionBlocked?:boolean;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
   recruitmentId?:string;onRecruitmentPresented:(id:string)=>void;onBirb:(id:string)=>void;onRecruit:()=>void;readOnly?:boolean;
 };
 const statusColors:Record<string,string>={ONLINE:'#B9F7BB',AWAY:'#FFE397',OFFLINE:'#E3E8ED'};
@@ -109,15 +109,24 @@ class OfficeScene extends Phaser.Scene {
     const w=Math.max(image.width,minimum/image.scaleX),h=Math.max(image.height,minimum/image.scaleY);
     image.setInteractive({hitArea:new Phaser.Geom.Rectangle((image.width-w)/2,(image.height-h)/2,w,h),hitAreaCallback:Phaser.Geom.Rectangle.Contains,useHandCursor:true});
   }
+  private interactionAllowed(){
+    // Native dialogs must not leak document-level pointer events into Phaser.
+    // The React flag also covers the interval before the dialog enters the top layer.
+    const props=this.options();
+    return !props.readOnly&&!props.interactionBlocked&&!document.querySelector('dialog[open]');
+  }
   private tap(image:Phaser.GameObjects.Image,handler:()=>void){
-    image.on('pointerup',(pointer:Phaser.Input.Pointer)=>{if(pointer.getDistance()<15)handler();});
+    image.on('pointerup',(pointer:Phaser.Input.Pointer)=>{
+      const target=pointer.event?.target;
+      if(this.interactionAllowed()&&(!target||target===this.game.canvas)&&pointer.getDistance()<15)handler();
+    });
   }
   /** Keyboard/touch alternatives activate the same cosmetic props as the canvas. */
   activateAsset(asset:string){
     const prop=this.props.find(p=>p.asset===asset);if(prop)this.activate(prop);
   }
   private activate(prop:Prop){
-    if(this.options().readOnly)return;
+    if(!this.interactionAllowed())return;
     if(prop.asset==='recruit_capsule'){this.options().onRecruit();return;}
     if(['seated_desk','standing_desk','monitor','laptop'].includes(prop.asset)){
       const current=this.options();
@@ -246,8 +255,9 @@ class OfficeScene extends Phaser.Scene {
       const marker=document.createElement('button');marker.className='map-ticket-alert';marker.type='button';marker.textContent='!';marker.hidden=true;
       if(label instanceof HTMLButtonElement)label.type='button';
       if(!readOnly){
-        label.addEventListener('click',()=>this.options().onBirb(birb.id));
-        marker.addEventListener('click',()=>this.options().onBirb(birb.id));
+        const openInbox=()=>{if(this.interactionAllowed())this.options().onBirb(birb.id);};
+        label.addEventListener('click',openInbox);
+        marker.addEventListener('click',openInbox);
         this.hitTarget(sprite,96);this.tap(sprite,()=>this.options().onBirb(birb.id));
       }
       this.labelLayer.append(label,marker);
