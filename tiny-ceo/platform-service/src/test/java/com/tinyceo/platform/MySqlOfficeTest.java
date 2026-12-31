@@ -14,6 +14,20 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Run only against an isolated, disposable MySQL database using DB_TEST_* variables. */
 @EnabledIfEnvironmentVariable(named="DB_TEST_URL",matches=".+")
 class MySqlOfficeTest {
+    @Test void recruitNewMotionVariantsWithoutChangingExistingVarieties() throws Exception {
+        Database db=new Database(System.getenv("DB_TEST_URL"),System.getenv("DB_TEST_USER"),System.getenv("DB_TEST_PASSWORD"));
+        db.migrate();
+        String token=new Access(db).guest(null).token();
+        OfficeStore office=new OfficeStore(db,new TicketStore(db));
+        for(String[] variant:new String[][]{{"Pigeon","pigeon","classic"},{"Bibi","cockatiel","light_grey"},{"Blue","lovebird","sky_blue"}}) {
+            Birb created=office.recruit(token,RecruitRequest.newBuilder().setBirbId(id()).setName(variant[0])
+                .setSpecies(variant[1]).setColour(variant[2]).build());
+            assertEquals(variant[1],created.getSpecies());
+            assertEquals(variant[2],created.getColour());
+        }
+        assertEquals(3,office.snapshot(token).getBirbsCount());
+    }
+
     @Test void routeCapacityAndIsolateGuests() throws Exception {
         Database db=new Database(System.getenv("DB_TEST_URL"),System.getenv("DB_TEST_USER"),System.getenv("DB_TEST_PASSWORD"));
         db.migrate();

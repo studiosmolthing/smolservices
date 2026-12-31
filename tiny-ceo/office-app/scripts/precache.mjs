@@ -7,4 +7,4 @@ const digest=createHash('sha256');
 for(const url of urls)digest.update(await readFile(path.join('dist',url)));
 const sw=await readFile('dist/sw.js','utf8');
 await writeFile('dist/sw.js',sw.replace("'tiny-ceo-static-v1'",JSON.stringify('tiny-ceo-static-'+digest.digest('hex').slice(0,12))).replace('/* BUILD_PRECACHE */ []',JSON.stringify(urls.filter(url=>!/^\/art\/birbs\/[a-z]+\.webp$/.test(url)))));
-console.log(`Prepared offline cache with ${urls.length} static files.`);
+console.log(`Prepared offline cache with ${urls.filter(url=>!/^\/art\/birbs\/[a-z]+\.webp$/.test(url)).length} static files.`);

@@ -202,6 +202,15 @@ with sync_playwright() as p:
  # Give the actual Phaser scene time to draw the original map and walk to the desk.
  page.wait_for_timeout(3000)
  expect(page.locator('canvas')).to_be_visible()
+ # Verify the real scene switched from legacy fallback to the approved Coco atlas.
+ label=page.locator('.map-birb-label[data-variant="coco"]')
+ expect(label).to_have_attribute('data-motion','work',timeout=10000)
+ page.get_by_text('Play with the office',exact=True).click()
+ page.get_by_label('Choose birb motion').select_option('wiggleSide')
+ page.get_by_role('button',name='Play motion',exact=True).click()
+ expect(label).to_have_attribute('data-motion','wiggleSide')
+ expect(label).to_have_attribute('data-motion','work',timeout=6000)
+ page.get_by_text('Play with the office',exact=True).click()
  page.screenshot(path=str(out/'frontend-desktop.png'),full_page=True)
  page.get_by_role('button',name='Ask a birb',exact=False).click()
  page.get_by_label('Name',exact=True).fill('Customer')
@@ -210,6 +219,7 @@ with sync_playwright() as p:
  page.get_by_role('button',name='Start chat').click()
  expect(page.get_by_text('A birb is checking your ticket…')).to_be_visible()
  page.get_by_role('button',name='Close chat window').click()
+ expect(page.locator('.map-ticket-alert')).to_be_visible()
  page.get_by_role('button',name='Inbox',exact=False).first.click()
  page.get_by_role('button',name='✓ Accept ticket').click()
  expect(page.get_by_label('Reply as Lulu CEO')).to_be_visible()

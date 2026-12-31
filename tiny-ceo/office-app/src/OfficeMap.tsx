@@ -2,14 +2,16 @@ import {useEffect,useRef,useState} from 'react';
 import Phaser from 'phaser';
 import type {Birb,StateDefinition} from './api';
 import {foregroundFor,safeColour} from './settings-model';
-import {findPath,recruitSpawn,spriteKey,mapAvailabilityLabel,titleCase,type RoomBlueprint,type Tile} from './model';
+import {findPath,recruitSpawn,legacySpriteKey,mapAvailabilityLabel,titleCase,type RoomBlueprint,type Tile} from './model';
 import {TILE,scenePixel as pixel,workstationOccupant,dampedSway,bounceOffset,displayBirbSize,shortMapLabel,placeMapLabel,type Rect} from './office-motion';
 
+import {approvedBird,birbArtUrl,atlasUrl,cleanBowFrame,motionDuration,motionPose,playfulMotions,stateMotion,walkMotion,type MotionKey,type BirbMotionManifest} from './birb-motion';
 const WIDTH=40*TILE,HEIGHT=30*TILE;
 type Visual={
   group:Phaser.GameObjects.Container;sprite:Phaser.GameObjects.Image;
   label:HTMLElement;name:HTMLElement;status:HTMLElement;presence:HTMLElement;marker:HTMLElement;
   destination:Tile;walk?:Phaser.Tweens.TweenChain;revealUntil:number;
+  previousX:number;previousY:number;motion:MotionKey;motionStarted:number;manual?:{key:MotionKey;started:number};alerted:boolean;ticketStarted?:number;sleepFx:Phaser.GameObjects.Graphics;
 };
 type Prop={
   id:string;asset:string;art:Phaser.GameObjects.Image;scale:number;depth:number;
@@ -26,6 +28,8 @@ class OfficeScene extends Phaser.Scene {
   private blueprint!:RoomBlueprint;
   private visuals=new Map<string,Visual>();
   private atlasFrames=new Map<string,string>();
+  private manifest?:BirbMotionManifest;
+  private requested=new Set<string>();
   private props:Prop[]=[];
   private celebrated=new Set<string>();
   private celebrations:{x:number;y:number;started:number}[]=[];
@@ -36,10 +40,12 @@ class OfficeScene extends Phaser.Scene {
   preload(){
     for(let i=0;i<4;i++)this.load.atlas(`sprites-${i}`,`/art/sprites-${i}.webp`,`/art/sprites-${i}.json`);
     this.load.atlas('motion-art','/art/motion.webp','/art/motion.json');
+    this.load.json('birb-motion-manifest',birbArtUrl+'manifest.json?v=12');
     this.load.json('room',`/art/${this.options().room}.room.json`);
   }
   create(){
     this.blueprint=this.cache.json.get('room') as RoomBlueprint;
+    this.manifest=this.cache.json.get('birb-motion-manifest') as BirbMotionManifest|undefined;
     for(let i=0;i<4;i++){
       const atlas=`sprites-${i}`;
       this.textures.get(atlas).getFrameNames().forEach(frame=>this.atlasFrames.set(frame,atlas));
@@ -136,7 +142,7 @@ class OfficeScene extends Phaser.Scene {
     prop.started=this.time.now;
   }
   update(time:number){
-    if(!this.ready)return;
+    if(!this.ready||document.hidden)return;
     const props=this.options();
     // A new room prop can arrive just before React destroys the old scene.
     if(props.room!==this.blueprint.roomId)return;
@@ -146,7 +152,10 @@ class OfficeScene extends Phaser.Scene {
     for(const [id,visual] of this.visuals)if(!ids.has(id)){
       visual.walk?.stop();this.tweens.killTweensOf(visual.sprite);visual.group.destroy(true);visual.label.remove();visual.marker.remove();this.visuals.delete(id);
     }
-    for(const birb of visible)this.syncBirb(birb,time,reduced);
+    for(const birb of visible){
+      this.syncBirb(birb,time,reduced);
+      this.animateBirb(birb,this.visuals.get(birb.id)!,time,reduced);
+    }
     this.layoutLabels(visible);
     this.animateProps(time,reduced);
   }
@@ -159,8 +168,11 @@ class OfficeScene extends Phaser.Scene {
     const signature=JSON.stringify([w,h,props.readOnly,entries.map(({birb,visual:v})=>[birb.id,birb.connected,birb.atDesk,birb.x,birb.y,props.alertIds.has(birb.id),v.group.x,v.group.y,v.sprite.y,v.sprite.displayWidth,v.sprite.displayHeight,v.name.textContent,v.status.textContent])]);
     if(signature===this.layoutSignature)return;
     this.layoutSignature=signature;
-    const bounds=(v:Visual):Rect=>({x:(v.group.x-v.sprite.displayWidth/2)*sx,
-      y:(v.group.y+v.sprite.y-v.sprite.displayHeight*.55)*sy,w:v.sprite.displayWidth*sx,h:v.sprite.displayHeight*sy});
+    const bounds=(v:Visual):Rect=>{
+      const packed=v.sprite.texture.key.startsWith('birb-motion-');
+      const width=v.sprite.displayWidth*(packed ? .7 : 1),height=v.sprite.displayHeight*(packed ? .84 : 1);
+      return {x:(v.group.x-width/2)*sx,y:(v.group.y+v.sprite.y-height*.55)*sy,w:width*sx,h:height*sy};
+    };
     const reserved=entries.map(({visual})=>bounds(visual));
     // Ticket indicators follow the exact occupied monitor, otherwise the birb.
     for(const {birb,visual} of entries){
@@ -234,15 +246,16 @@ class OfficeScene extends Phaser.Scene {
     const spawn=recruitSpawn(this.blueprint,end),position=pixel(spawn);
     visual.destination=spawn;visual.group.setPosition(position.x,position.y);
     visual.revealUntil=time+570;
-    const sprite=visual.sprite,scale=Math.min(1,displayBirbSize/Math.max(sprite.width,sprite.height));
-    sprite.setY(-24).setScale(scale*.45);
-    this.tweens.add({targets:sprite,y:0,scaleX:scale,scaleY:scale,duration:540,ease:'Bounce.easeOut'});
+    const sprite=visual.sprite;
+    // Drawn hop poses and a translated landing, never stretch the bird.
+    sprite.setY(-24);
+    this.tweens.add({targets:sprite,y:0,duration:540,ease:'Bounce.easeOut'});
     const capsule=this.props.find(p=>p.asset==='recruit_capsule');
     if(capsule)capsule.started=time;
     this.celebrations.push({x:capsule?.art.x??position.x,y:capsule?capsule.art.y-capsule.art.displayHeight*.65:position.y,started:time});
   }
   private syncBirb(birb:Birb,time:number,reduced:boolean){
-    const key=spriteKey(birb.species,birb.colour),state=birb.state.toUpperCase();
+    const key=legacySpriteKey(birb.species,birb.colour),state=birb.state.toUpperCase();
     const end:Tile={x:Math.max(0,Math.min(39,birb.x)),y:Math.max(0,Math.min(29,birb.y))};
     let visual=this.visuals.get(birb.id);
     if(!visual){
@@ -261,10 +274,19 @@ class OfficeScene extends Phaser.Scene {
         this.hitTarget(sprite,96);this.tap(sprite,()=>this.options().onBirb(birb.id));
       }
       this.labelLayer.append(label,marker);
-      const group=this.add.container(position.x,position.y,[sprite]).setSize(96,96).setDepth(10);
-      visual={group,sprite,name,status,presence,label,marker,destination:end,revealUntil:0};this.visuals.set(birb.id,visual);
+      const sleepFx=this.add.graphics();
+      const group=this.add.container(position.x,position.y,[sprite,sleepFx]).setSize(96,96).setDepth(10);
+      visual={group,sprite,name,status,presence,label,marker,destination:end,revealUntil:0,previousX:position.x,previousY:position.y,motion:'idle',motionStarted:time,alerted:false,sleepFx};this.visuals.set(birb.id,visual);
     }
-    if(visual.sprite.frame.name!==key){
+    // Use the old approved fallback until the selected variant’s atlas is ready.
+    const approved=approvedBird(this.manifest,birb.species,birb.colour);
+    const atlasKey=approved?'birb-motion-'+approved[0]:undefined;
+    if(atlasKey&&!this.textures.exists(atlasKey)&&!this.requested.has(atlasKey)){
+      this.requested.add(atlasKey);
+      this.load.spritesheet(atlasKey,atlasUrl(approved![1]),{frameWidth:this.manifest!.frameWidth,frameHeight:this.manifest!.frameHeight});
+      if(!this.load.isLoading())this.load.start();
+    }
+    if((!atlasKey||!this.textures.exists(atlasKey))&&visual.sprite.frame.name!==key){
       visual.sprite.setTexture(this.atlasFrames.get(key)!,key);
       visual.sprite.setScale(Math.min(1,displayBirbSize/Math.max(visual.sprite.width,visual.sprite.height)));
       if(!this.options().readOnly)this.hitTarget(visual.sprite,96);
@@ -288,11 +310,11 @@ class OfficeScene extends Phaser.Scene {
     if(!this.options().readOnly&&this.options().recruitmentId===birb.id&&!this.celebrated.has(birb.id))this.reveal(birb,visual,end,time,reduced);
     if(reduced){
       visual.walk?.stop();visual.walk=undefined;this.tweens.killTweensOf(visual.sprite);
-      visual.sprite.setY(0).setScale(Math.min(1,displayBirbSize/Math.max(visual.sprite.width,visual.sprite.height)));
+      visual.sprite.setY(0);
       const p=pixel(end);visual.group.setPosition(p.x,p.y);visual.destination=end;visual.revealUntil=0;return;
     }
     if(visual.revealUntil>time)return;
-    if(visual.revealUntil){visual.revealUntil=0;visual.sprite.setY(0).setScale(Math.min(1,displayBirbSize/Math.max(visual.sprite.width,visual.sprite.height)));}
+    if(visual.revealUntil){visual.revealUntil=0;visual.sprite.setY(0);}
     if(visual.destination.x===end.x&&visual.destination.y===end.y)return;
     visual.walk?.stop();
     const start={x:Math.round((visual.group.x-TILE/2)/TILE),y:Math.round((visual.group.y-TILE/2)/TILE)};
@@ -300,6 +322,63 @@ class OfficeScene extends Phaser.Scene {
     visual.destination=end;
     if(!path?.length){const p=pixel(end);visual.group.setPosition(p.x,p.y);return;}
     visual.walk=this.tweens.chain({targets:visual.group,tweens:path.map(p=>({...pixel(p),duration:72,ease:'Linear'}))});
+  }
+  hasApprovedMotion(birb:Birb){return !!approvedBird(this.manifest,birb.species,birb.colour);}
+  /** Cosmetic actions never update the backend, presence, or ticket assignments. */
+  playBirbMotion(id:string,key:MotionKey){
+    if(!this.interactionAllowed()||!playfulMotions.some(m=>m.key===key))return;
+    const visual=this.visuals.get(id);
+    if(visual){visual.manual={key,started:this.time.now};visual.motionStarted=this.time.now;}
+  }
+  private animateBirb(birb:Birb,v:Visual,time:number,reduced:boolean){
+    const match=approvedBird(this.manifest,birb.species,birb.colour);
+    const alert=this.options().alertIds.has(birb.id)&&!this.options().readOnly;
+    if(alert&&!v.alerted)v.ticketStarted=time;
+    if(!alert)v.ticketStarted=undefined;
+    v.alerted=alert;
+    const dx=v.group.x-v.previousX,dy=v.group.y-v.previousY;
+    v.previousX=v.group.x;v.previousY=v.group.y;
+    if(!match||!this.textures.exists('birb-motion-'+match[0])){delete v.label.dataset.motion;delete v.label.dataset.variant;v.sleepFx.clear();return;}
+    const [name,atlas]=match,base='birb-motion-'+name;
+    let key=stateMotion(birb,this.options().availableStates.find(s=>s.name===birb.state));
+    const currentWalk=walkMotion(dx,dy);
+    if(v.manual&&time-v.manual.started>=motionDuration(atlas,v.manual.key))v.manual=undefined;
+    if(v.ticketStarted!==undefined&&time-v.ticketStarted>=motionDuration(atlas,'ticket'))v.ticketStarted=undefined;
+    if(v.revealUntil>time)key='hop';
+    else if(!reduced&&currentWalk){v.manual=undefined;key=currentWalk;}
+    else if(v.ticketStarted!==undefined)key='ticket';
+    else if(v.manual)key=v.manual.key;
+    if(v.motion!==key){v.motion=key;v.motionStarted=time;}
+    const elapsed=v.ticketStarted!==undefined&&key==='ticket'?time-v.ticketStarted:v.manual?.key===key?time-v.manual.started:time-v.motionStarted;
+    const pose=motionPose(atlas,key,elapsed,reduced);
+    if(v.label.dataset.motion!==key)v.label.dataset.motion=key;
+    if(v.label.dataset.variant!==name)v.label.dataset.variant=name;
+    let texture=base,frame:string|number=atlas.frames[String(pose)];
+    // Same clean bow used in the design preview; generated once per loaded cockatiel.
+    if(key==='scritch'&&pose===49&&atlas.species==='cockatiel'){
+      texture=base+'-bow';
+      if(!this.textures.exists(texture)){
+        const source=this.textures.get(base).getSourceImage();
+        if(source instanceof HTMLImageElement||source instanceof HTMLCanvasElement)
+          this.textures.addCanvas(texture,cleanBowFrame(source,atlas.frames['49'],this.manifest!.columns));
+      }
+      if(this.textures.exists(texture))frame='__BASE';else texture=base;
+    }
+    if(v.sprite.texture.key!==texture||String(v.sprite.frame.name)!==String(frame)){
+      const changed=v.sprite.texture.key!==texture;
+      v.sprite.setTexture(texture,frame).setDisplaySize(this.manifest!.frameWidth,this.manifest!.frameHeight);
+      if(changed&&!this.options().readOnly)this.hitTarget(v.sprite,96);
+    }
+    // Approved side wiggle: one-pixel movement of the whole frame, no warping.
+    v.sprite.setX(!reduced&&atlas.species==='cockatiel'&&key==='wiggleSide'?(pose===24?-1:1):0);
+    if(v.revealUntil<=time)v.sprite.setY(!reduced&&key==='hop'&&[44,55,82].includes(pose)?-10:0);
+    v.sleepFx.clear();
+    if(key==='sleep'){
+      const z=['11111','00010','00100','01000','11111'],rise=reduced?0:Math.floor((elapsed/1250)%2)*2;
+      v.sleepFx.fillStyle(this.options().dark?0xc4dfef:0x416a8b);
+      for(const [x,y,size] of [[34,-40,1],[43,-51,2]])for(let j=0;j<5;j++)for(let k=0;k<5;k++)
+        if(z[j][k]==='1')v.sleepFx.fillRect(x+k*size,y+j*size-rise,size,size);
+    }
   }
 }
 export function roomKey(room:string):string{
@@ -310,6 +389,9 @@ export function OfficeMap(props:Props){
   const element=useRef<HTMLDivElement>(null),labels=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
   const latest=useRef(props),sceneRef=useRef<OfficeScene|null>(null),gameRef=useRef<Phaser.Game|null>(null);
   const [ready,setReady]=useState(false),[notice,setNotice]=useState('');
+  const [playId,setPlayId]=useState(''),[playKey,setPlayKey]=useState<MotionKey>('scritch');
+  const candidates=props.birbs.filter(b=>roomKey(b.room)===props.room&&sceneRef.current?.hasApprovedMotion(b));
+  const playable=candidates.find(b=>b.id===playId)?.id??candidates[0]?.id;
   const [detail,setDetail]=useState(()=>window.matchMedia('(max-width: 650px)').matches);
   latest.current=props;
   useEffect(()=>{
@@ -359,7 +441,11 @@ export function OfficeMap(props:Props){
         <div className="office-label-layer" ref={labels}/>
       </div>
     </div>
-    {!props.readOnly&&<details className="map-activities"><summary>Play with the office</summary><div>{activities.map(([asset,label])=><button key={asset} disabled={!ready} onClick={()=>sceneRef.current?.activateAsset(asset)}>{label}</button>)}</div></details>}
+    {!props.readOnly&&<details className="map-activities"><summary>Play with the office</summary><div>{activities.map(([asset,label])=><button key={asset} disabled={!ready} onClick={()=>sceneRef.current?.activateAsset(asset)}>{label}</button>)}</div>
+      {playable&&<div className="birb-play-controls"><label>Birb <select aria-label="Choose birb" value={playable} onChange={e=>setPlayId(e.target.value)}>{candidates.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label>Motion <select aria-label="Choose birb motion" value={playKey} onChange={e=>setPlayKey(e.target.value as MotionKey)}>{playfulMotions.map(m=><option key={m.key} value={m.key}>{m.label}</option>)}</select></label>
+      <button type="button" disabled={!ready} onClick={()=>sceneRef.current?.playBirbMotion(playable,playKey)}>Play motion</button></div>}
+    </details>}
     <div className="office-live" aria-live="polite" data-testid="office-notice">{notice}</div>
   </>;
 }

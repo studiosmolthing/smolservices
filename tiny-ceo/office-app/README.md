@@ -31,3 +31,13 @@ confirmation replaces the current workspace and reloads the app with the
 rotated session, clearing local conversations. The old workspace is no longer
 accessible and is retained for the expiry and cleanup policy. CEO accounts cannot reset, and reset is
 never automatically retried after an uncertain network response.
+
+### Birb motions
+
+The approved v12 manifest supplies 19 drawn motions for eight bird variants. The room loads only the atlas required by each visible birb; team/recruit portraits share a small separate texture.
+
+- Walking follows the real server-selected destination and BFS path. Available birds at desks type; rest/play destinations choose cosmetic poses.
+- A newly routed ticket triggers the startled pose and preserves the existing clickable workstation `!` indicator.
+- **Play with the office** → select a birb and motion for a cosmetic animation without changing its availability, position or tickets.
+- Legacy lovebird colours retain their existing art; pigeon and light-grey cockatiel are additional valid recruit/profile variants.
+- Reduced-motion mode uses stable poses, and hidden documents skip animation. Atlas URLs include the content version.
