@@ -1,0 +1,87 @@
+name: Tiny CEO private VM
+on:
+  pull_request:
+    paths:
+      - 'tiny-ceo/compose.vm.yaml'
+      - 'tiny-ceo/compose.yaml'
+      - 'tiny-ceo/run-vm.sh'
+      - 'tiny-ceo/infra/compose/Caddyfile.vm'
+      - 'tiny-ceo/infra/compose/check-vm-config.py'
+      - 'tiny-ceo/tests/e2e/private_vm.py'
+      - '.github/workflows/tiny-ceo-private-vm.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tiny-ceo-vm-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  private-vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: tiny-ceo
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate disposable config and check production shape
+        run: |
+          umask 077
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          hash="$(docker run --rm caddy:2.11.9-alpine caddy hash-password --plaintext "$password")"
+          echo "::add-mask::$hash"
+          {
+            echo 'TINY_CEO_HOST=preview.example.com'
+            printf "TINY_CEO_BASIC_HASH='%s'\n" "$hash"
+            printf 'DB_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'DB_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'WORKER_TOKEN=%s\n' "$(openssl rand -hex 32)"
+          } > .env.vm
+          echo "TINY_VM_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+          bash -n run-vm.sh
+          git check-ignore .env.vm
+          bash run-vm.sh check
+          # Negative preflight: never start the stack with a malformed hostname.
+          cp .env.vm .env.vm.valid
+          sed -i 's/^TINY_CEO_HOST=.*/TINY_CEO_HOST=https:\/\/evil.example.com/' .env.vm
+          if bash run-vm.sh check; then exit 1; fi
+          mv .env.vm.valid .env.vm
+      - name: Start test stack on loopback with a local CA
+        env:
+          TINY_CEO_HOST: localhost
+        run: |
+          cat > "$RUNNER_TEMP/vm-test.yaml" <<'YAML'
+          services:
+            caddy:
+              ports: !override
+                - "127.0.0.1:80:80"
+                - "127.0.0.1:443:443"
+          YAML
+          compose=(docker compose --env-file .env.vm -p tiny-ceo-vm -f compose.yaml -f compose.vm.yaml -f "$RUNNER_TEMP/vm-test.yaml")
+          "${compose[@]}" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          "${compose[@]}" up -d --build --wait --wait-timeout 180
+      - name: Trust disposable certificate and test live HTTPS/PWA/API
+        env:
+          TINY_CEO_HOST: localhost
+        run: |
+          compose=(docker compose --env-file .env.vm -p tiny-ceo-vm -f compose.yaml -f compose.vm.yaml -f "$RUNNER_TEMP/vm-test.yaml")
+          export TINY_VM_CA="$RUNNER_TEMP/tiny-ceo-root.crt"
+          for i in $(seq 1 40); do
+            if "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$TINY_VM_CA" &&
+                curl --cacert "$TINY_VM_CA" --fail --silent --max-time 4 --user "ceo:$TINY_VM_TEST_PASSWORD" https://localhost/health/ready; then
+              test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost/)" = 308
+              python3 tests/e2e/private_vm.py
+              exit 0
+            fi
+            sleep 2
+          done
+          "${compose[@]}" ps
+          exit 1
+      - name: Stop disposable test stack
+        if: always()
+        env:
+          TINY_CEO_HOST: localhost
+        run: |
+          if [[ -f .env.vm && -f "$RUNNER_TEMP/vm-test.yaml" ]]; then
+            docker compose --env-file .env.vm -p tiny-ceo-vm -f compose.yaml -f compose.vm.yaml -f "$RUNNER_TEMP/vm-test.yaml" down -v
+          fi
