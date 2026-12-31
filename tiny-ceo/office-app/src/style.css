@@ -295,3 +295,47 @@ button.map-birb-label:active:not(:disabled),.map-ticket-alert:active:not(:disabl
 
 .map-presence{font-size:10px;color:#e3e8ed;font-weight:650;line-height:1.2}
 .map-presence[hidden]{display:none}
+
+/* Standalone PWA / play mode: reserve a compact, safe-area-aware game toolbar
+   and give the remaining viewport to the interactive map, even after rotation. */
+.topbar[hidden],.roster[hidden]{display:none}
+.office-map-header{flex-wrap:wrap}
+.office-map-header>div:first-child{flex:1 1 155px}
+.game-toggle{font-size:.79rem;font-weight:700;min-height:44px;white-space:nowrap}
+:root:has(.game-mode){--launcher-bottom:max(6px,env(safe-area-inset-bottom));--launcher-dock:calc(58px + var(--launcher-bottom))}
+#root:has(.game-mode){overflow:hidden;scroll-padding:0}
+#root .main.game-mode{width:100%;height:100%;max-width:none;margin:0;display:flex;flex-direction:column;gap:4px;overflow:hidden;padding:max(3px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) 0 max(4px,env(safe-area-inset-left))}
+.game-mode .connection{margin:0;padding:2px 6px;flex-shrink:0;font-size:.75rem}
+.game-mode .error{margin:0;flex-shrink:0}
+.game-mode .workspace{display:flex;flex:1;min-height:0;align-items:stretch;gap:0}
+.game-mode .map-panel{position:relative;display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;border-radius:8px;box-shadow:none}
+.game-mode .office-map-header{flex-wrap:wrap;gap:5px;padding:4px 8px;flex-shrink:0}
+.game-mode .office-map-header>div:first-child{flex:1 1 auto}
+.game-mode .office-map-header h3{font-size:.9rem}
+.game-mode .room-tabs{gap:4px}
+.game-mode .room-tabs button{min-height:44px;padding:4px 7px;font-size:.73rem}
+.game-mode .map-view-controls{padding:3px 8px;gap:5px;flex-shrink:0}
+.game-mode .map-view-controls button{min-height:44px}
+.game-mode .map-footer{display:none}
+.game-mode .office-map-viewport{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;background:#c4c9d4}
+[data-theme="dark"] .game-mode .office-map-viewport{background:#172a38}
+.game-mode .office-map-viewport.fit{display:grid;place-items:center;overflow:hidden}
+.game-mode .office-map-viewport.fit .office-canvas{width:min(100%,var(--fit-map-width,100%))}
+.game-mode .office-canvas.detail{width:max(100%,800px)}
+.game-mode .map-activities{position:absolute;bottom:7px;left:7px;z-index:4;max-width:min(260px,calc(100% - 14px));max-height:calc(100% - 100px);overflow:auto;padding:0 8px;border:1px solid var(--border);border-radius:8px;box-shadow:0 2px 0 #24314944}
+.game-mode .map-activities summary{min-height:44px;padding:10px 0}
+.game-mode .office-live{position:absolute;bottom:10px;right:7px;z-index:4;max-width:50%;padding:5px 8px;border-radius:7px;background:var(--panel);box-shadow:var(--shadow);pointer-events:none}
+.game-mode .office-live:empty{display:none}
+.game-dock{position:fixed;bottom:var(--launcher-bottom);left:max(4px,env(safe-area-inset-left));right:max(4px,env(safe-area-inset-right));display:flex;gap:4px;z-index:5;height:54px;max-width:640px;margin-inline:auto}
+.game-dock button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:.72rem;font-weight:700;padding:3px;line-height:1.15}
+.game-dock button>span:not(.sprite):not(.sprite-placeholder){font-size:1.15rem;line-height:1.2}
+.game-dock .game-chat-toggle{background:#fffdf7;color:#213c56;border-color:#6f879c}
+.game-dock .game-chat-toggle:hover:not(:disabled){background:#fff7de;color:#172a3c}
+@media(max-width:390px){.game-mode .office-map-header>div:first-child{flex-basis:100%}.game-mode .office-map-header{justify-content:space-between}}
+@media(max-height:500px) and (orientation:landscape){.game-mode .map-view-controls small{display:none}.game-mode .map-activities{max-height:calc(100% - 94px)}}
+
+/* Respect display cutouts if a player returns to the normal dashboard. */
+@media(max-width:650px){
+  .topbar{padding-top:max(10px,env(safe-area-inset-top));padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  .main:not(.game-mode){padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+}
