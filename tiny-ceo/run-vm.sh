@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ ! -f .env.vm || -L .env.vm || "$(stat -c %a .env.vm)" != 600 ]]; then
+  echo "Create the VM configuration first; .env.vm must be a regular file with mode 600." >&2
+  exit 1
+fi
+# The separate file is the source of truth; do not inherit ordinary local demo secrets.
+unset DB_PASSWORD DB_ROOT_PASSWORD WORKER_TOKEN TINY_CEO_HOST TINY_CEO_BASIC_HASH
+compose=(docker compose --env-file .env.vm -p tiny-ceo-vm -f compose.yaml -f compose.vm.yaml)
+case "${1:-check}" in
+  stop) "${compose[@]}" stop; exit ;;
+  ps) "${compose[@]}" ps; exit ;;
+  check|up) ;;
+  *) echo "Usage: bash run-vm.sh [check|up|ps|stop]" >&2; exit 1 ;;
+esac
+# Resolve config to a pipe, never display it (contains credentials).
+"${compose[@]}" config --format json | python3 infra/compose/check-vm-config.py
+if [[ "${1:-check}" == up ]]; then
+  # Validate the exact edge config before publishing any ports.
+  "${compose[@]}" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  # Build sequentially on a small ARM VM.
+  COMPOSE_PARALLEL_LIMIT=1 "${compose[@]}" build
+  "${compose[@]}" up -d --no-build --wait --wait-timeout 180
+  echo "Containers started. Verify public TLS, 401 without credentials and app readiness before playing."
+fi
