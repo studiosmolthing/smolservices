@@ -27,6 +27,8 @@ test('real custom states, Offline fallback and team policy persistence',async ({
   await expect(settings.getByRole('checkbox',{name:'Email',exact:false})).toBeChecked();
   await settings.getByRole('button',{name:'Choose destination: Sofa'}).click();
   await page.getByRole('dialog',{name:'Choose a destination'}).getByRole('button',{name:'Sofa',exact:false}).click();
+  // Closing the nested destination dialog must not forward the click to a birb beneath it.
+  await expect(page.getByRole('dialog',{name:'Settings Birb’s inbox'})).toHaveCount(0);
   await settings.getByRole('button',{name:'Save state'}).click();
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(3).getByText('Sleeping',{exact:true})).toBeVisible();
