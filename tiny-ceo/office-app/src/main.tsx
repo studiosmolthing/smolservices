@@ -15,7 +15,7 @@ import {THEME_COLORS,appearancePalette,appearanceRequest,displayedAppearance,fro
 import {StateBadge} from './StateBadge';
 import {titleCase} from './model';
 import {useOffice} from './useOffice';
-import {alertBirbIds} from './ticket-model';
+import {attentionByBirb} from './ticket-model';
 import './style.css';
 const storage=()=>{try{return window.localStorage;}catch{return undefined;}};
 const installedApp=()=>window.matchMedia('(display-mode: standalone)').matches||(navigator as Navigator&{standalone?:boolean}).standalone===true;
@@ -36,7 +36,7 @@ function App() {
   const [resetting,setResetting]=useState(false),[resetError,setResetError]=useState('');
   const [recruit,setRecruit]=useState(false),[inbox,setInbox]=useState<string|null>(null),[settings,setSettings]=useState(false),[chat,setChat]=useState(false),[manageId,setManageId]=useState<string|null>(null),[recruitmentId,setRecruitmentId]=useState<string>();
   const birbs=snapshot?.birbs||[],tickets=snapshot?.tickets||[],availableStates=snapshot?.settings?.states||[];
-  const alerts=alertBirbIds(tickets);
+  const attentionKeys=attentionByBirb(tickets),alerts=new Set(attentionKeys.keys());
   const disabled=connection!=='ready';
   const serverAppearance=snapshot?.settings?.appearance;
   const appearanceWritable=!disabled&&Boolean(serverAppearance);
@@ -100,7 +100,7 @@ function App() {
       <div className="workspace">
         <section className="map-panel">
           <div className="section-header office-map-header"><div><h3>{gameMode?'Tiny CEO office':'Office'}</h3>{!gameMode&&<small>Tap a birb or its workstation to open the inbox; tap the office props for a little fun.</small>}</div><div className="room-tabs" aria-label="Office rooms">{rooms.map(r=><button key={r} className={room===r?'selected':''} aria-pressed={room===r} onClick={()=>setRoom(r)}>{roomNames[r]}</button>)}</div>{gameMode?<button ref={gameExit} className="game-toggle" type="button" onClick={()=>exitGame()}>↙ Exit game</button>:<button ref={gameEntry} className="game-toggle" type="button" onClick={enterGame}>⛶ Play full screen</button>}</div>
-          <OfficeMap immersive={gameMode} interactionBlocked={Boolean(recruit||inbox||settings||managedBird)} room={room} birbs={birbs} availableStates={availableStates} alertIds={alerts} dark={theme==='dark'} recruitmentId={recruitmentId} onRecruitmentPresented={id=>setRecruitmentId(current=>current===id?undefined:current)} onBirb={setInbox} onRecruit={()=>{if(!disabled)setRecruit(true);}}/>
+          <OfficeMap immersive={gameMode} interactionBlocked={Boolean(recruit||inbox||settings||managedBird)} room={room} birbs={birbs} availableStates={availableStates} alertIds={alerts} attentionKeys={attentionKeys} dark={theme==='dark'} recruitmentId={recruitmentId} onRecruitmentPresented={id=>setRecruitmentId(current=>current===id?undefined:current)} onBirb={setInbox} onRecruit={()=>{if(!disabled)setRecruit(true);}}/>
           <footer className="map-footer"><span>☕ Coffee corner</span><span>🏓 Play zone</span><span>🪑 {birbs.filter(b=>roomKey(b.room)===room).length}/8 work spots</span></footer>
         </section>
         <aside className="roster" ref={teamPanel} tabIndex={-1} hidden={gameMode}>

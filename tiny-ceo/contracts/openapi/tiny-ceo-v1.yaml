@@ -418,8 +418,8 @@ components:
       properties:
         birbId: {$ref: '#/components/schemas/Id'}
         name: {type: string, minLength: 1, maxLength: 80}
-        species: {type: string, enum: [cockatiel, lovebird, myna, crow]}
-        colour: {type: string, description: Valid colour for the selected species.}
+        species: {type: string, enum: [cockatiel, lovebird, myna, crow, pigeon]}
+        colour: {type: string, description: 'cockatiel: lutino, grey, white, light_grey; lovebird: peach_mint, sky_blue, yellow_green; myna: brown; crow: charcoal; pigeon: classic.'}
     StateRequest:
       type: object
       additionalProperties: false

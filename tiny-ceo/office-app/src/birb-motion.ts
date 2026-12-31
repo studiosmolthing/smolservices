@@ -26,6 +26,16 @@ export function motionPose(atlas:BirbAtlas,key:MotionKey,time:number,reduced=fal
   for(const [pose,ms] of timeline){if(elapsed<ms)return pose;elapsed-=ms;}
   return timeline[0][0];
 }
+export type AttentionAnimation={seen:Set<string>;pending:boolean;started?:number};
+/** New distinct ticket/message identities queue until the texture is ready and movement has finished. */
+export function advanceAttention(previous:AttentionAnimation,keys:Set<string>,time:number,canStart:boolean,duration:number):AttentionAnimation{
+  if(keys.size===0)return {seen:keys,pending:false};
+  let pending=previous.pending||[...keys].some(key=>!previous.seen.has(key)),started=previous.started;
+  if(!canStart&&started!==undefined){pending=true;started=undefined;}
+  if(canStart&&pending){started=time;pending=false;}
+  if(started!==undefined&&time-started>=duration)started=undefined;
+  return {seen:keys,pending,started};
+}
 export function walkMotion(dx:number,dy:number):MotionKey|undefined {
   if(Math.abs(dx)+Math.abs(dy)<.01)return undefined;
   if(Math.abs(dy)>Math.abs(dx))return 'front';

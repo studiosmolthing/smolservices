@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {approvedBird,motionDuration,motionPose,stateMotion,walkMotion,type BirbMotionManifest} from '../src/birb-motion.ts';
+import {approvedBird,advanceAttention,motionDuration,motionPose,stateMotion,walkMotion,type BirbMotionManifest} from '../src/birb-motion.ts';
 const manifest=JSON.parse(readFileSync(new URL('../public/art/birbs/manifest.json',import.meta.url),'utf8')) as BirbMotionManifest;
 test('approved species and legacy fallback remain distinct',()=>{
   assert.equal(approvedBird(manifest,'cockatiel','light_grey')?.[0],'bibi');
@@ -28,4 +28,17 @@ test('motion timing and reduced motion are deterministic',()=>{
     assert.equal(motionPose(bird,'wiggleSide',2400),24);
     assert.equal(motionPose(bird,'wiggleSide',2000,true),24);
   }
+});
+test('new work restarts the startled pose even while older attention remains and waits for atlas',()=>{
+  const old={seen:new Set<string>(),pending:false};
+  let state=advanceAttention(old,new Set(['ticket1:msg1']),0,false,1320);
+  assert.equal(state.started,undefined);assert.equal(state.pending,true);
+  state=advanceAttention(state,new Set(['ticket1:msg1']),5000,true,1320);
+  assert.equal(state.started,5000);
+  state=advanceAttention(state,new Set(['ticket1:msg1','ticket2:msg2']),5200,true,1320);
+  assert.equal(state.started,5200);
+  state=advanceAttention(state,new Set(['ticket1:msg1','ticket2:msg2']),6520,true,1320);
+  assert.equal(state.started,undefined);assert.equal(state.pending,false);
+  state=advanceAttention(state,new Set(['ticket1:msg1','ticket2:msg2']),9000,true,1320);
+  assert.equal(state.started,undefined);
 });

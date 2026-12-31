@@ -25,6 +25,12 @@ class MySqlOfficeTest {
             assertEquals(variant[1],created.getSpecies());
             assertEquals(variant[2],created.getColour());
         }
+        Birb pigeon=office.snapshot(token).getBirbsList().stream().filter(b->b.getSpecies().equals("pigeon")).findFirst().orElseThrow();
+        Birb edited=office.edit(token,EditBirbRequest.newBuilder().setBirbId(pigeon.getId()).setName("Bibi")
+            .setSpecies("cockatiel").setColour("light_grey").setExpectedVersion(pigeon.getVersion()).build());
+        assertEquals("light_grey",edited.getColour());
+        assertEquals(Status.Code.INVALID_ARGUMENT,assertThrows(StatusRuntimeException.class,()->office.recruit(token,
+            RecruitRequest.newBuilder().setBirbId(id()).setName("Invalid").setSpecies("pigeon").setColour("lutino").build())).getStatus().getCode());
         assertEquals(3,office.snapshot(token).getBirbsCount());
     }
 

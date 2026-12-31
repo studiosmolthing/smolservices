@@ -205,7 +205,18 @@ with sync_playwright() as p:
  # Verify the real scene switched from legacy fallback to the approved Coco atlas.
  label=page.locator('.map-birb-label[data-variant="coco"]')
  expect(label).to_have_attribute('data-motion','work',timeout=10000)
+ def tap_birb_canvas():
+  canvas=page.locator('canvas');box=canvas.bounding_box()
+  canvas.click(position={'x':box['width']*13.5/40,'y':box['height']*7.5/30})
+  inbox=page.get_by_role('dialog',name='Lulu CEO’s inbox')
+  expect(inbox).to_be_visible()
+  inbox.get_by_role('button',name='Close',exact=True).click()
+ tap_birb_canvas()
  page.get_by_text('Play with the office',exact=True).click()
+ page.get_by_label('Choose birb motion').select_option('scritch')
+ page.get_by_role('button',name='Play motion',exact=True).click()
+ expect(label).to_have_attribute('data-pose','49',timeout=7000)
+ tap_birb_canvas()
  page.get_by_label('Choose birb motion').select_option('wiggleSide')
  page.get_by_role('button',name='Play motion',exact=True).click()
  expect(label).to_have_attribute('data-motion','wiggleSide')

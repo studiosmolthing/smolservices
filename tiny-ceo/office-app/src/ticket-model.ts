@@ -43,18 +43,21 @@ export function matchesEndChat(confirmation:EndChatConfirmation|undefined,ticket
     confirmation.policyVersion===policy.version&&confirmation.mode===endMode(policy));
 }
 
-/** A routed offer or an assigned conversation still awaiting a birb reply. */
-export function alertBirbIds(tickets:Ticket[]):Set<string> {
-  const ids=new Set<string>();
+/** Ticket + latest customer message identity makes new work distinct from existing alerts. */
+export function attentionByBirb(tickets:Ticket[]):Map<string,Set<string>> {
+  const byBirb=new Map<string,Set<string>>();
   for(const ticket of tickets){
     if(isClosed(ticket)||ticket.channel==='CHAT'&&!ticket.chatActive)continue;
-    if(ticket.routingPhase==='OFFERED'&&ticket.offeredBirbId){ids.add(ticket.offeredBirbId);continue;}
-    if(ticket.routingPhase!=='ASSIGNED'||!ticket.birbId)continue;
-    for(let i=ticket.messages.length-1;i>=0;i--){
-      const sender=ticket.messages[i].sender;
-      if(sender==='CUSTOMER'){ids.add(ticket.birbId);break;}
-      if(sender==='BIRB')break;
-    }
+    const birb=ticket.routingPhase==='OFFERED'?ticket.offeredBirbId:ticket.routingPhase==='ASSIGNED'?ticket.birbId:'';
+    if(!birb)continue;
+    const latest=[...ticket.messages].reverse().find(message=>message.sender==='CUSTOMER'||message.sender==='BIRB');
+    if(ticket.routingPhase==='ASSIGNED'&&latest?.sender!=='CUSTOMER')continue;
+    const keys=byBirb.get(birb)??new Set<string>();
+    keys.add(ticket.id+':'+(latest?.id??'offer'));byBirb.set(birb,keys);
   }
-  return ids;
+  return byBirb;
+}
+/** A routed offer or an assigned conversation still awaiting a birb reply. */
+export function alertBirbIds(tickets:Ticket[]):Set<string> {
+  return new Set(attentionByBirb(tickets).keys());
 }

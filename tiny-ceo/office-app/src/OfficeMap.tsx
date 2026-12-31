@@ -5,20 +5,20 @@ import {foregroundFor,safeColour} from './settings-model';
 import {findPath,recruitSpawn,legacySpriteKey,mapAvailabilityLabel,titleCase,type RoomBlueprint,type Tile} from './model';
 import {TILE,scenePixel as pixel,workstationOccupant,dampedSway,bounceOffset,displayBirbSize,shortMapLabel,placeMapLabel,type Rect} from './office-motion';
 
-import {approvedBird,birbArtUrl,atlasUrl,cleanBowFrame,motionDuration,motionPose,playfulMotions,stateMotion,walkMotion,type MotionKey,type BirbMotionManifest} from './birb-motion';
+import {approvedBird,birbArtUrl,atlasUrl,cleanBowFrame,advanceAttention,motionDuration,motionPose,playfulMotions,stateMotion,walkMotion,type MotionKey,type BirbMotionManifest,type AttentionAnimation} from './birb-motion';
 const WIDTH=40*TILE,HEIGHT=30*TILE;
 type Visual={
   group:Phaser.GameObjects.Container;sprite:Phaser.GameObjects.Image;
   label:HTMLElement;name:HTMLElement;status:HTMLElement;presence:HTMLElement;marker:HTMLElement;
   destination:Tile;walk?:Phaser.Tweens.TweenChain;revealUntil:number;
-  previousX:number;previousY:number;motion:MotionKey;motionStarted:number;manual?:{key:MotionKey;started:number};alerted:boolean;ticketStarted?:number;sleepFx:Phaser.GameObjects.Graphics;
+  previousX:number;previousY:number;motion:MotionKey;motionStarted:number;manual?:{key:MotionKey;started:number};attention:AttentionAnimation;sleepFx:Phaser.GameObjects.Graphics;
 };
 type Prop={
   id:string;asset:string;art:Phaser.GameObjects.Image;scale:number;depth:number;
   moving?:Phaser.GameObjects.Image;started:number;
 };
 type Props={
-  room:string;immersive?:boolean;interactionBlocked?:boolean;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;dark:boolean;
+  room:string;immersive?:boolean;interactionBlocked?:boolean;birbs:Birb[];availableStates:StateDefinition[];alertIds:Set<string>;attentionKeys?:Map<string,Set<string>>;dark:boolean;
   recruitmentId?:string;onRecruitmentPresented:(id:string)=>void;onBirb:(id:string)=>void;onRecruit:()=>void;readOnly?:boolean;
 };
 const statusColors:Record<string,string>={ONLINE:'#B9F7BB',AWAY:'#FFE397',OFFLINE:'#E3E8ED'};
@@ -113,7 +113,10 @@ class OfficeScene extends Phaser.Scene {
   }
   private hitTarget(image:Phaser.GameObjects.Image,minimum:number){
     const w=Math.max(image.width,minimum/image.scaleX),h=Math.max(image.height,minimum/image.scaleY);
-    image.setInteractive({hitArea:new Phaser.Geom.Rectangle((image.width-w)/2,(image.height-h)/2,w,h),hitAreaCallback:Phaser.Geom.Rectangle.Contains,useHandCursor:true});
+    const rect=new Phaser.Geom.Rectangle((image.width-w)/2,(image.height-h)/2,w,h);
+    // setInteractive does not replace an existing hit area in Phaser 3.90.
+    if(image.input){image.input.hitArea=rect;image.input.hitAreaCallback=Phaser.Geom.Rectangle.Contains;}
+    else image.setInteractive({hitArea:rect,hitAreaCallback:Phaser.Geom.Rectangle.Contains,useHandCursor:true});
   }
   private interactionAllowed(){
     // Native dialogs must not leak document-level pointer events into Phaser.
@@ -276,7 +279,7 @@ class OfficeScene extends Phaser.Scene {
       this.labelLayer.append(label,marker);
       const sleepFx=this.add.graphics();
       const group=this.add.container(position.x,position.y,[sprite,sleepFx]).setSize(96,96).setDepth(10);
-      visual={group,sprite,name,status,presence,label,marker,destination:end,revealUntil:0,previousX:position.x,previousY:position.y,motion:'idle',motionStarted:time,alerted:false,sleepFx};this.visuals.set(birb.id,visual);
+      visual={group,sprite,name,status,presence,label,marker,destination:end,revealUntil:0,previousX:position.x,previousY:position.y,motion:'idle',motionStarted:time,attention:{seen:new Set(),pending:false},sleepFx};this.visuals.set(birb.id,visual);
     }
     // Use the old approved fallback until the selected variant’s atlas is ready.
     const approved=approvedBird(this.manifest,birb.species,birb.colour);
@@ -332,27 +335,26 @@ class OfficeScene extends Phaser.Scene {
   }
   private animateBirb(birb:Birb,v:Visual,time:number,reduced:boolean){
     const match=approvedBird(this.manifest,birb.species,birb.colour);
-    const alert=this.options().alertIds.has(birb.id)&&!this.options().readOnly;
-    if(alert&&!v.alerted)v.ticketStarted=time;
-    if(!alert)v.ticketStarted=undefined;
-    v.alerted=alert;
+    const attention=this.options().readOnly?new Set<string>():this.options().attentionKeys?.get(birb.id)??new Set<string>();
     const dx=v.group.x-v.previousX,dy=v.group.y-v.previousY;
     v.previousX=v.group.x;v.previousY=v.group.y;
-    if(!match||!this.textures.exists('birb-motion-'+match[0])){delete v.label.dataset.motion;delete v.label.dataset.variant;v.sleepFx.clear();return;}
+    const currentWalk=walkMotion(dx,dy);
+    const loaded=match&&this.textures.exists('birb-motion-'+match[0]);
+    v.attention=advanceAttention(v.attention,attention,time,Boolean(loaded)&&v.revealUntil<=time&&(!currentWalk||reduced),match?motionDuration(match[1],'ticket'):1320);
+    if(!match||!loaded){delete v.label.dataset.motion;delete v.label.dataset.variant;delete v.label.dataset.pose;v.sleepFx.clear();return;}
     const [name,atlas]=match,base='birb-motion-'+name;
     let key=stateMotion(birb,this.options().availableStates.find(s=>s.name===birb.state));
-    const currentWalk=walkMotion(dx,dy);
     if(v.manual&&time-v.manual.started>=motionDuration(atlas,v.manual.key))v.manual=undefined;
-    if(v.ticketStarted!==undefined&&time-v.ticketStarted>=motionDuration(atlas,'ticket'))v.ticketStarted=undefined;
     if(v.revealUntil>time)key='hop';
     else if(!reduced&&currentWalk){v.manual=undefined;key=currentWalk;}
-    else if(v.ticketStarted!==undefined)key='ticket';
+    else if(v.attention.started!==undefined)key='ticket';
     else if(v.manual)key=v.manual.key;
     if(v.motion!==key){v.motion=key;v.motionStarted=time;}
-    const elapsed=v.ticketStarted!==undefined&&key==='ticket'?time-v.ticketStarted:v.manual?.key===key?time-v.manual.started:time-v.motionStarted;
+    const elapsed=v.attention.started!==undefined&&key==='ticket'?time-v.attention.started:v.manual?.key===key?time-v.manual.started:time-v.motionStarted;
     const pose=motionPose(atlas,key,elapsed,reduced);
     if(v.label.dataset.motion!==key)v.label.dataset.motion=key;
     if(v.label.dataset.variant!==name)v.label.dataset.variant=name;
+    if(v.label.dataset.pose!==String(pose))v.label.dataset.pose=String(pose);
     let texture=base,frame:string|number=atlas.frames[String(pose)];
     // Same clean bow used in the design preview; generated once per loaded cockatiel.
     if(key==='scritch'&&pose===49&&atlas.species==='cockatiel'){

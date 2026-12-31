@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {ChatMessage,PolicySettings,Ticket} from '../src/api.ts';
-import {alertBirbIds,canChangeTicketStatus,canConvertTicket,canCustomerReply,canEndChat,latestTicket,messageName,ticketRoutingLabel,captureTicketConfirmation,matchesTicketConfirmation,captureEndChat,matchesEndChat} from '../src/ticket-model.ts';
+import {attentionByBirb,alertBirbIds,canChangeTicketStatus,canConvertTicket,canCustomerReply,canEndChat,latestTicket,messageName,ticketRoutingLabel,captureTicketConfirmation,matchesTicketConfirmation,captureEndChat,matchesEndChat} from '../src/ticket-model.ts';
 import {policyDraft,policyInput} from '../src/settings-model.ts';
 const ticket:Ticket={id:'ticket',channel:'CHAT',chatActive:true,retryPaused:false,status:'NEW',routingPhase:'QUEUED',subject:'Seeds',birbId:'',assigneeName:'',offerId:'',offeredBirbId:'',version:'1',messages:[]};
 const policy:PolicySettings={chatLimit:5,emailLimit:5,idleSeconds:600,disconnectSeconds:30,idleStateId:'',disconnectStateId:'',convertEnabled:false,endChatMode:'CLOSE',version:'1'};
@@ -70,4 +70,12 @@ test('alerts follow offered and unanswered assigned conversations, not stale or 
   assert.equal(alertBirbIds([{...assigned,messages:[customer,reply]}]).size,0);
   assert.deepEqual([...alertBirbIds([{...assigned,messages:[customer,reply,customer]}])],['lulu']);
   assert.equal(alertBirbIds([{...assigned,status:'CLOSED'},{...assigned,chatActive:false},ticket]).size,0);
+});
+test('attention uses distinct ticket/message identities and accepts an offer without a duplicate event',()=>{
+  const customer:ChatMessage={id:'c',sender:'CUSTOMER',senderName:'Guest',body:'Hello'};
+  const offered={...ticket,id:'one',routingPhase:'OFFERED',offeredBirbId:'lulu',messages:[customer]};
+  const assigned={...offered,status:'OPEN',routingPhase:'ASSIGNED',birbId:'lulu'};
+  assert.deepEqual([...attentionByBirb([offered]).get('lulu')!],['one:c']);
+  assert.deepEqual([...attentionByBirb([assigned]).get('lulu')!],['one:c']);
+  assert.deepEqual([...attentionByBirb([offered,{...offered,id:'two'}]).get('lulu')!],['one:c','two:c']);
 });
