@@ -32,7 +32,7 @@ def command(args):
         raise CheckUnavailable("A required Docker command failed.") from None
 
 
-def docker_root():
+def local_docker_host():
     # Docker context takes precedence over DOCKER_HOST. Refuse network sockets:
     # these filesystem measurements are useful only on the Linux runtime host.
     host = None if os.getenv("DOCKER_CONTEXT") else os.getenv("DOCKER_HOST")
@@ -40,8 +40,12 @@ def docker_root():
         name = command(["docker", "context", "show"]).strip()
         host = command(["docker", "context", "inspect", name,
                         "--format", "{{.Endpoints.docker.Host}}"]).strip()
-    if not host.startswith("unix://"):
+    if not re.fullmatch(r"unix:///[^\s]+", host):
         raise CheckUnavailable("Run the guard on the VM with its local Docker daemon.")
+    return host
+
+
+def docker_root():
     root = command(["docker", "info", "--format", "{{.DockerRootDir}}"]).strip()
     if not os.path.isabs(root):
         raise CheckUnavailable("Docker data directory was unavailable.")
@@ -64,6 +68,12 @@ def filesystem_usage(path):
 
 
 def check_disk():
+    # A remote/unknown daemon is categorically different from a failed disk
+    # probe: status 2 must never authorize stopping a remote Compose project.
+    host = local_docker_host()
+    # Keep this invocation pinned even if the current context changes.
+    os.environ.pop("DOCKER_CONTEXT", None)
+    os.environ["DOCKER_HOST"] = host
     exceeded = incomplete = False
     # Measure both independently. A failed second check cannot erase a real
     # critical reading on the first filesystem (and vice versa).
@@ -163,6 +173,14 @@ def observations(compose):
 
 
 def main(argv):
+    if argv == ["docker-host"]:
+        try:
+            # Used internally by run-vm.sh; caller captures the validated socket.
+            print(local_docker_host())
+            return 0
+        except (OSError, ValueError, CheckUnavailable):
+            print("WARNING: Local Docker daemon could not be verified.", file=sys.stderr)
+            return 3
     if argv == ["disk"]:
         compose = None
     elif len(argv) >= 4 and argv[:2] == ["guard", "--"] and argv[2:4] == ["docker", "compose"]:

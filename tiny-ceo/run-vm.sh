@@ -8,7 +8,18 @@ fi
 # The separate file is the source of truth; do not inherit ordinary local demo secrets.
 unset DB_PASSWORD DB_ROOT_PASSWORD WORKER_TOKEN TINY_CEO_HOST TINY_CEO_BASIC_HASH
 compose=(docker compose --env-file .env.vm -p tiny-ceo-vm -f compose.yaml -f compose.vm.yaml)
-case "${1:-check}" in
+action="${1:-check}"
+case "$action" in
+  up|ps|stop|guard|guard-stop)
+    # Pin a verified local Unix daemon for every runtime operation, including
+    # the stop switch. Do not trust the mutable current Docker context.
+    vm_socket="$(python3 infra/compose/vm-guard.py docker-host)" || exit 3
+    [[ "$vm_socket" == unix:///* && "$vm_socket" != *[[:space:]]* ]] || exit 3
+    unset DOCKER_CONTEXT
+    export DOCKER_HOST="$vm_socket"
+    ;;
+esac
+case "$action" in
   stop) "${compose[@]}" stop; exit ;;
   ps) "${compose[@]}" ps; exit ;;
   guard|guard-stop)
@@ -25,7 +36,7 @@ case "${1:-check}" in
 esac
 # Resolve config to a pipe, never display it (contains credentials).
 "${compose[@]}" config --format json | python3 infra/compose/check-vm-config.py
-if [[ "${1:-check}" == up ]]; then
+if [[ "$action" == up ]]; then
   # Fail before building/starting if the dedicated VM lacks disk headroom.
   python3 infra/compose/vm-guard.py disk
   # Validate the exact edge config before publishing any ports.
