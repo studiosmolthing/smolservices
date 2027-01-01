@@ -92,8 +92,7 @@ curl --user ceo --fail https://your-hostname.example.com/health/ready
 ## 5. Maintain safely
 
 ```sh
-df -h
-docker stats --no-stream
+bash run-vm.sh guard
 bash run-vm.sh ps
 # After reviewing and approving a GitHub PR, pull the reviewed commit and rebuild:
 git pull --ff-only
@@ -102,11 +101,11 @@ bash run-vm.sh up
 bash run-vm.sh stop
 ```
 
-- Keep automatic Docker startup enabled after host reboot. Set host CPU, memory and disk alerts; stop the preview if storage usage reaches 75% until investigated. Log rotation does not bound MySQL data. Back up the data volume separately and test restoration.
+- Keep automatic Docker startup enabled after host reboot. Enable the [VM resource and availability guard](vm-operations.md); it can stop this preview at 75% disk or inode usage without deleting any volume. Log rotation does not bound MySQL data. Back up the data volume separately and test restoration.
 - Do not use `down -v` or remove volumes, even for deployment retries.
 - Hosted URL, actual allocation, trusted certificate, ARM build and iPhone install are not verified until the VM and hostname are connected. The CI test uses a disposable local TLS CA; it is not proof of public ACME or real iOS support.
 - This is a manual pull-and-rebuild deployment. CI builds and tests the code; it does not push live changes until the deployment account, secret rotation, backup and rollback are configured.
 
 ## Public demo remains a separate gate
 
-The shared password is appropriate for a limited private preview, not broad public access. For public play, complete the [public demo safety requirements](public-demo-safety.md), including outbox retention, disk guards and alert/stop controls; use a separate synthetic deployment and verify real guest isolation, HTTPS and load controls before removing the edge password. Never expose the original office.
+The shared password is appropriate for a limited private preview, not broad public access. For public play, complete the [public demo safety requirements](public-demo-safety.md), including enabling and verifying outbox retention, the host guard, alerts and stop controls; use a separate synthetic deployment and verify real guest isolation, HTTPS and load controls before removing the edge password. Never expose the original office.

@@ -14,10 +14,11 @@ This is a **private preview**. Rate limits and admission caps reduce abuse but d
 | Sessions per guest account | 8 total, including expired rows |
 | New-guest outbox watermark | 50,000 rows (soft admission guard, not a hard disk cap) |
 | Acknowledged outbox cleanup | 48-hour grace; up to 500 rows every 15 seconds in CDC mode |
+| VM host storage | Guard at 75% disk blocks or inodes; opt-in stop switch |
 
 Compose exposes only the local ingress. Existing guest sessions can resume at capacity. Retained guest cap intentionally blocks new admissions once storage is full, unless explicitly marked expired guest rows are safely collected by the opt-in cleanup. The database-scoped admission lock is released by physical connection close after commit: if adopting connection pooling, explicitly release it **after** the transaction.
 
-The ingress does not trust arbitrary forwarded-client-IP headers. Behind a TLS proxy, configure real-IP trust for that exact proxy or apply client-level limits at the edge. The inner limits still bound aggregate traffic. Access logging is disabled; do not log cookies, bodies, customer names, or ticket content.
+The ingress does not trust arbitrary forwarded-client-IP headers. Behind a TLS proxy, configure real-IP trust for that exact proxy or apply client-level limits at the edge. The inner limits still bound aggregate traffic. Ingress records fixed 429/5xx status codes only; request-context nginx error logs are suppressed. Do not log cookies, bodies, customer names, or ticket content.
 
 ## Hosting requirements
 
@@ -25,9 +26,9 @@ The ingress does not trust arbitrary forwarded-client-IP headers. Behind a TLS p
 - Keep database and gRPC endpoints private.
 - HTTPS reverse proxy; `PUBLIC_DEMO=true`, `COOKIE_SECURE=true`, exact HTTPS `PUBLIC_ORIGIN`.
 - Generate unique secrets; do not embed them in Git, images, URLs, logs, or browser code.
-- Add disk/CPU/memory/429/5xx alerts, resource limits and a stop switch; confirm hosting charges and DNS/TLS setup before exposing a port.
+- Install the [VM resource guard and stop switch](vm-operations.md), monitor resource and ingress warnings, and confirm hosting charges and DNS/TLS setup before exposing a port.
 - Do not enter real names, emails, credentials or sensitive content in the demo.
-- Public deployment still requires real safety tests, host disk guard, CDC lag and hosting verification.
+- Public deployment still requires hosted safety tests, installation and verification of the host guard, CDC lag monitoring and hosting verification.
 
 ## Guest cleanup and offer retries
 

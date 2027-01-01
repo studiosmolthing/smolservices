@@ -8,6 +8,9 @@ on:
       - 'tiny-ceo/infra/compose/Caddyfile.vm'
       - 'tiny-ceo/infra/compose/check-vm-config.py'
       - 'tiny-ceo/tests/e2e/private_vm.py'
+      - 'tiny-ceo/tests/test_vm_guard.py'
+      - 'tiny-ceo/infra/compose/vm-guard.py'
+      - 'tiny-ceo/office-app/nginx.conf'
       - '.github/workflows/tiny-ceo-private-vm.yml'
 permissions:
   contents: read
@@ -23,6 +26,8 @@ jobs:
         working-directory: tiny-ceo
     steps:
       - uses: actions/checkout@v5
+      - name: Test VM guard resource and status parsing
+        run: python3 tests/test_vm_guard.py
       - name: Generate disposable config and check production shape
         run: |
           umask 077
@@ -77,6 +82,30 @@ jobs:
           done
           "${compose[@]}" ps
           exit 1
+      - name: Verify status-only ingress logs and internal readiness probe
+        env:
+          TINY_CEO_HOST: localhost
+        run: |
+          compose=(docker compose --env-file .env.vm -p tiny-ceo-vm -f compose.yaml -f compose.vm.yaml -f "$RUNNER_TEMP/vm-test.yaml")
+          "${compose[@]}" exec -T office-app wget -q -T 5 -O /dev/null http://127.0.0.1/health/ready
+          # Inject an outage only in this disposable runner to exercise 5xx logging.
+          "${compose[@]}" stop platform-service
+          status="$(curl --cacert "$RUNNER_TEMP/tiny-ceo-root.crt" --silent --max-time 10 --user "ceo:$TINY_VM_TEST_PASSWORD" -o /dev/null -w '%{http_code}' -H "X-Guard-Canary: TINYCEOGUARD_HEADER_CANARY" "https://localhost/api/v1/birbs/TINYCEOGUARD_PATH_CANARY?check=TINYCEOGUARD_QUERY_CANARY")"
+          [[ "$status" == 5?? ]]
+          "${compose[@]}" logs --no-color --no-log-prefix office-app | python3 -c '
+          import importlib.util
+          import sys
+          spec = importlib.util.spec_from_file_location("guard", "infra/compose/vm-guard.py")
+          guard = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(guard)
+          logs = sys.stdin.read()
+          limited, errors = guard.ingress_counts(logs)
+          assert limited > 0 and errors > 0, "Missing real 429/5xx logs"
+          assert "TINYCEOGUARD_" not in logs, "Canary data leaked into ingress logs"
+          for line in logs.splitlines():
+              if line.startswith("tinyceo_ingress_status="):
+                  assert guard.STATUS_LINE.fullmatch(line), "Unexpected metadata in failure log"
+          print("PASS real 429 and 5xx status-only log counts")'
       - name: Stop disposable test stack
         if: always()
         env:

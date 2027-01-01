@@ -2,7 +2,9 @@ name: Tiny CEO CDC
 on:
   pull_request:
     paths:
+      - 'tiny-ceo/compose.yaml'
       - 'tiny-ceo/compose.cdc.yaml'
+      - 'tiny-ceo/platform-service/**'
       - 'tiny-ceo/run-cdc.sh'
       - 'tiny-ceo/infra/compose/cdc/**'
       - 'tiny-ceo/tests/e2e/cdc-smoke.py'
