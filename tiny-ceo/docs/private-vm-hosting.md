@@ -108,4 +108,4 @@ bash run-vm.sh stop
 
 ## Public demo remains a separate gate
 
-The shared password is appropriate for a limited private preview, not broad public access. For public play, complete the [public demo safety requirements](public-demo-safety.md), including outbox retention, disk guards and alert/stop controls; use a separate synthetic deployment and verify real guest isolation, HTTPS and load controls before removing the edge password. Never expose the original office.
+The shared password is appropriate for a limited private preview, not broad public access. For public play, complete the [public demo safety requirements](public-demo-safety.md), including enabling and verifying outbox retention, the host guard, alerts and stop controls; use a separate synthetic deployment and verify real guest isolation, HTTPS and load controls before removing the edge password. Never expose the original office.

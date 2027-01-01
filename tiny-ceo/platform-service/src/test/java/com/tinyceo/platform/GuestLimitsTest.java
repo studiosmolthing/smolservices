@@ -58,6 +58,32 @@ class GuestLimitsTest {
         assertEquals(Status.Code.RESOURCE_EXHAUSTED,blocked.getStatus().getCode());
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named="DB_TEST_URL",matches=".+")
+    void outboxWatermarkRejectsOnlyNewGuestAdmission() throws Exception {
+        var db=new Database(System.getenv("DB_TEST_URL"),System.getenv("DB_TEST_USER"),System.getenv("DB_TEST_PASSWORD"));
+        db.migrate();
+        var access=new Access(db,new GuestLimits(1_000,1_000,8));
+        var guest=access.guest(null);
+        var office=new OfficeStore(db,new TicketStore(db));
+        office.recruit(guest.token(),com.tinyceo.contracts.RecruitRequest.newBuilder()
+            .setBirbId(java.util.UUID.randomUUID().toString()).setName("Lulu")
+            .setSpecies("cockatiel").setColour("lutino").build());
+
+        int watermark=db.tx(c->Database.one(c,"SELECT COUNT(*) FROM event_outbox",r->r.getInt(1)));
+        var guarded=new Access(db,new GuestLimits(1_000,1_000,8,watermark));
+        assertEquals(Status.Code.RESOURCE_EXHAUSTED,assertThrows(StatusRuntimeException.class,
+            ()->guarded.guest(null)).getStatus().getCode());
+        assertEquals(guest,guarded.guest(guest.token()));
+        assertNotNull(guarded.customer(guest.token(),null));
+        assertEquals(1,office.snapshot(guest.token()).getBirbsCount());
+        // Existing office can still create work and the recovery worker is independent of admission.
+        office.recruit(guest.token(),com.tinyceo.contracts.RecruitRequest.newBuilder()
+            .setBirbId(java.util.UUID.randomUUID().toString()).setName("Dudu")
+            .setSpecies("cockatiel").setColour("lutino").build());
+        assertEquals(2,office.snapshot(guest.token()).getBirbsCount());
+    }
+
     @SafeVarargs private static <T> ArrayList<T> race(Callable<T>... calls) throws Exception {
         try(var executor=Executors.newVirtualThreadPerTaskExecutor()) {
             var tasks=new ArrayList<java.util.concurrent.Future<T>>();

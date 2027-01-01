@@ -123,14 +123,25 @@ final class GrpcServices implements ServerInterceptor {
         return new RoutingRpcGrpc.RoutingRpcImplBase() {
             @Override public void drainPending(Empty r,StreamObserver<RouteResult> response) {
                 respond(response,()->{
-                    String actual=WORKER.get();
-                    if (actual==null || !MessageDigest.isEqual(workerToken.getBytes(StandardCharsets.UTF_8),
-                            actual.getBytes(StandardCharsets.UTF_8)))
-                        throw Status.PERMISSION_DENIED.withDescription("Worker credential required").asRuntimeException();
+                    requireWorker();
                     return RouteResult.newBuilder().setRouted(routing.drain()).build();
                 });
             }
+            @Override public void acknowledgeOutbox(AcknowledgeOutboxRequest r,StreamObserver<Empty> response) {
+                respond(response,()->{
+                    requireWorker();
+                    OutboxRetention.acknowledge(db,r.getEventsList());
+                    return Empty.getDefaultInstance();
+                });
+            }
         };
+    }
+
+    private void requireWorker() {
+        String actual=WORKER.get();
+        if (actual==null || !MessageDigest.isEqual(workerToken.getBytes(StandardCharsets.UTF_8),
+                actual.getBytes(StandardCharsets.UTF_8)))
+            throw Status.PERMISSION_DENIED.withDescription("Worker credential required").asRuntimeException();
     }
 
     private static <T> void respond(StreamObserver<T> response,Supplier<T> operation) {

@@ -34,7 +34,7 @@ class SchemaTest {
                 assertTrue(names.containsAll(Set.of("accounts", "workspaces", "sessions", "rooms",
                         "states", "destinations", "birbs", "work_spots", "birb_sessions", "policies",
                         "appearance", "tickets", "messages", "offers", "channel_capacity",
-                        "routing_cursor", "event_outbox")), names.toString());
+                        "routing_cursor", "event_outbox", "event_outbox_ack")), names.toString());
                 try (var statement = connection.createStatement();
                      var result = statement.executeQuery(
                         "SELECT COUNT(*) FROM information_schema.table_constraints " +

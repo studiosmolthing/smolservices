@@ -1,5 +1,6 @@
 package com.tinyceo.worker;
 
+import com.tinyceo.contracts.AcknowledgeOutboxRequest;
 import com.tinyceo.contracts.Empty;
 import com.tinyceo.telemetry.Metrics;
 import com.tinyceo.contracts.RoutingRpcGrpc;
@@ -36,7 +37,9 @@ public final class WorkerMain {
         var drain = new DrainRunner(stub, interval);
         var bootstrap = System.getenv("KAFKA_BOOTSTRAP_SERVERS");
         var cdc = bootstrap == null || bootstrap.isBlank() ? null :
-            new KafkaOutboxConsumer(bootstrap, env("KAFKA_CONSUMER_GROUP", DEFAULT_GROUP), drain::run, stopping);
+            new KafkaOutboxConsumer(bootstrap, env("KAFKA_CONSUMER_GROUP", DEFAULT_GROUP), drain::run,
+                events -> stub.withDeadlineAfter(10, TimeUnit.SECONDS).acknowledgeOutbox(
+                    AcknowledgeOutboxRequest.newBuilder().addAllEvents(events).build()), stopping);
         var recovery = Executors.newSingleThreadScheduledExecutor();
         recovery.scheduleWithFixedDelay(drain::recover, 0, interval, TimeUnit.MILLISECONDS);
 

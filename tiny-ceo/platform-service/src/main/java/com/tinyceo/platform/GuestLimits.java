@@ -8,15 +8,23 @@ import java.util.UUID;
 import static com.tinyceo.platform.Database.one;
 
 /** Hard resource ceilings; count checks and creation run in the same transaction. */
-record GuestLimits(int activeGuests, int retainedGuests, int sessionsPerAccount) {
+record GuestLimits(int activeGuests, int retainedGuests, int sessionsPerAccount, int outboxAdmissionWatermark) {
+    private static final int DEFAULT_OUTBOX_WATERMARK = 50_000;
+
+    GuestLimits(int activeGuests, int retainedGuests, int sessionsPerAccount) {
+        this(activeGuests, retainedGuests, sessionsPerAccount, DEFAULT_OUTBOX_WATERMARK);
+    }
+
     GuestLimits {
-        if (activeGuests < 1 || retainedGuests < activeGuests || sessionsPerAccount < 2)
+        if (activeGuests < 1 || retainedGuests < activeGuests || sessionsPerAccount < 2
+                || outboxAdmissionWatermark < 1 || outboxAdmissionWatermark > 1_000_000)
             throw new IllegalArgumentException("Invalid guest limits");
     }
 
     static GuestLimits configured() {
         return new GuestLimits(limit("MAX_ACTIVE_GUESTS", 50),
-            limit("MAX_RETAINED_GUESTS", 250), limit("MAX_GUEST_SESSIONS", 8));
+            limit("MAX_RETAINED_GUESTS", 250), limit("MAX_GUEST_SESSIONS", 8),
+            limit("OUTBOX_ADMISSION_WATERMARK", DEFAULT_OUTBOX_WATERMARK));
     }
 
     private static int limit(String key, int fallback) {
@@ -38,6 +46,15 @@ record GuestLimits(int activeGuests, int retainedGuests, int sessionsPerAccount)
             """, row -> row.getLong(1));
         if (active >= activeGuests || retained >= retainedGuests)
             exhausted("Demo guest capacity reached. Try again later.");
+
+        // A soft storage watermark: stop admitting brand-new guests as the backlog grows.
+        // Do not block existing work or worker recovery: either could prevent draining events.
+        // LIMIT bounds the scan even if an older deployment already accumulated many rows.
+        long outbox = one(connection, """
+            SELECT COUNT(*) FROM (SELECT event_id FROM event_outbox LIMIT %d) AS backlog
+            """.formatted(outboxAdmissionWatermark), row -> row.getLong(1));
+        if (outbox >= outboxAdmissionWatermark)
+            exhausted("Demo storage capacity reached. Try again later.");
     }
 
     // Serialize issuance for the account: a burst cannot pass the count check concurrently.
