@@ -1,5 +1,6 @@
 """Test the real private HTTPS edge against the actual Tiny CEO services."""
 import base64
+import concurrent.futures
 import json
 import os
 import ssl
@@ -50,3 +51,20 @@ assert isinstance(payload["data"]["office"]["birbs"], list)
 assert request("/graphql", query, headers | {"Origin": "https://not-the-office.example"})[0] == 403
 assert request("/graphql", query, headers, authorized=False)[0] == 401
 print("PASS private HTTPS, PWA assets, authentication, cookies, real API and CSRF checks")
+
+
+# Exercise actual ingress throttling without creating more sessions (no CSRF marker).
+# The VM is disposable; this is deliberately last to avoid starving other tests.
+def flood(_):
+    code, result_headers, _ = request("/api/v1/guest-sessions", b"{}", {
+        "Content-Type": "application/json", "Origin": BASE,
+    })
+    assert code in (403, 429), code
+    if code == 429:
+        assert result_headers.get("Retry-After") == "10"
+    return code
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+    statuses = list(executor.map(flood, range(30)))
+assert 429 in statuses, "Expected ingress to rate-limit"
+print("PASS rate-limited private HTTPS requests")

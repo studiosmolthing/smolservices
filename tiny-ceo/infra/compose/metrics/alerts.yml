@@ -16,3 +16,8 @@ groups:
         for: 2m
         annotations:
           summary: Repeated routing RPC failures; inspect backend and worker logs.
+      - alert: TinyCeoHighGraphqlErrorRate
+        expr: (sum(rate(tinyceo_graphql_errors_total[5m])) / clamp_min(sum(rate(tinyceo_graphql_results_total[5m])), 0.001)) > 0.05
+        for: 5m
+        annotations:
+          summary: GraphQL executions failing; HTTP 200 may still carry GraphQL errors.

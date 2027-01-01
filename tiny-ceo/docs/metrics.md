@@ -26,6 +26,6 @@
 
 Counters live in memory and reset with process restart. Increments occur after database commit or completed RPC/HTTP; a crash immediately after commit may undercount. They are operational signals, not billing/audit data. Define adoption-rate denominator explicitly before reporting a percentage; browser visitor analytics and notifications are separate decisions. No names, UUIDs, paths, IPs, headers or payloads appear in metrics labels.
 
-Production later: metrics readiness and availability probes, request latency/error SLO, Kafka lag and disk/CPU/memory, trusted/private collection, access controls and retention budget. No public exposure from this phase.
+For a dedicated Linux HTTPS preview, the [VM guard](vm-operations.md) checks disk, CPU, memory, internal readiness and actual ingress HTTP 429/5xx counts; it runs on the host without exposing a metrics port or scraping customer messages. Use Prometheus separately in private environments for backend trends, including GraphQL error responses that may carry HTTP 200. Other production work: end-to-end availability/SLOs, Kafka lag, access controls, alert notifications and retention budget. No public exposure from this phase.
 
 References: [Prometheus metrics types](https://prometheus.io/docs/concepts/metric_types/), [text exposition](https://prometheus.io/docs/instrumenting/exposition_formats/), [alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/), [container setup](https://prometheus.io/docs/prometheus/latest/installation/).
