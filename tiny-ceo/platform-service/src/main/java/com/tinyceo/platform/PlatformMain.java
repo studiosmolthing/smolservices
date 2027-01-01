@@ -49,6 +49,7 @@ public final class PlatformMain {
         if (workerToken.length()<32) throw new IllegalArgumentException("WORKER_TOKEN must contain at least 32 characters");
         db.migrate();
         GuestCleanup cleanup=GuestCleanup.configured(db);
+        OutboxRetention retention=OutboxRetention.configured(db);
         CeoConfig ceo=CeoConfig.from(System.getenv(),secureCookie,publicOrigin);
         CeoStore.revokeUnexpectedSubjects(db,ceo==null?null:ceo.subject());
 
@@ -74,6 +75,7 @@ public final class PlatformMain {
                 executor.shutdown();
             }));
             cleanup.start(vertx,executor);
+            retention.start(vertx,executor);
             Metrics.startIfEnabled();
             System.out.println("platform-service ready");
         } catch (RuntimeException e) {
