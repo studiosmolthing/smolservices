@@ -67,4 +67,6 @@ service TicketRpc { rpc CreateTicket(TicketRequest) returns (Ticket); rpc Reply(
   rpc Convert(CloseRequest) returns (Ticket);
   rpc ChangeStatus(TicketStatusRequest) returns (Ticket);
 }
-service RoutingRpc { rpc DrainPending(Empty) returns (RouteResult); }
+// Private delivery evidence. Never exposed through HTTP or GraphQL.
+message AcknowledgeOutboxRequest { repeated DomainEvent events = 1; }
+service RoutingRpc { rpc DrainPending(Empty) returns (RouteResult); rpc AcknowledgeOutbox(AcknowledgeOutboxRequest) returns (Empty); }

@@ -12,6 +12,7 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,8 +29,13 @@ final class KafkaOutboxConsumerTest {
         var batch = new ConsumerRecords<>(Map.of(
             tickets, List.of(record(tickets, 41, "TICKET_CREATED"), record(tickets, 42, "TICKET_OFFERED")),
             birbs, List.of(record(birbs, 3, "BIRB_STATE_CHANGED"))), Map.of());
-        KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("drain"));
-        assertEquals(List.of("drain", "ack"), calls);
+        KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("drain"), events -> {
+            assertEquals(3, events.size());
+            assertEquals(Set.of("TICKET_CREATED","TICKET_OFFERED","BIRB_STATE_CHANGED"),
+                events.stream().map(DomainEvent::getType).collect(java.util.stream.Collectors.toSet()));
+            calls.add("delivery evidence");
+        });
+        assertEquals(List.of("drain", "delivery evidence", "ack"), calls);
     }
 
     @Test
@@ -38,10 +44,24 @@ final class KafkaOutboxConsumerTest {
         var consumer = consumer(calls, Map.of(tickets, 43L));
         var batch = new ConsumerRecords<>(Map.of(tickets, List.of(record(tickets, 42, "TICKET_CREATED"))), Map.of());
         assertThrows(IllegalStateException.class,
-            () -> KafkaOutboxConsumer.processBatch(consumer, batch, () -> { throw new IllegalStateException(); }));
+            () -> KafkaOutboxConsumer.processBatch(consumer, batch, () -> { throw new IllegalStateException(); },
+                events -> fail("Drain failed, cannot record delivery evidence")));
         assertTrue(calls.isEmpty());
-        KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("replayed drain"));
-        assertEquals(List.of("replayed drain", "ack"), calls);
+        KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("replayed drain"), events -> calls.add("evidence"));
+        assertEquals(List.of("replayed drain", "evidence", "ack"), calls);
+    }
+
+    @Test
+    void acknowledgementStoreFailureDoesNotCommitOffsets() {
+        var calls = new ArrayList<String>();
+        var consumer = consumer(calls, Map.of(tickets, 43L));
+        var batch = new ConsumerRecords<>(Map.of(tickets, List.of(record(tickets, 42, "TICKET_CREATED"))), Map.of());
+        assertThrows(IllegalStateException.class, () -> KafkaOutboxConsumer.processBatch(consumer, batch,
+            () -> calls.add("drain"), events -> { throw new IllegalStateException("DB unavailable"); }));
+        assertEquals(List.of("drain"), calls);
+        KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("replay"),
+            events -> calls.add("evidence"));
+        assertEquals(List.of("drain", "replay", "evidence", "ack"), calls);
     }
 
     @Test
@@ -52,7 +72,8 @@ final class KafkaOutboxConsumerTest {
         var wrongKey = new ConsumerRecord<String, byte[]>(tickets.topic(), 0, 42, "invalid", good.value());
         var batch = new ConsumerRecords<>(Map.of(tickets, List.of(good, wrongKey)), Map.of());
         assertThrows(OutboxEvents.InvalidOutboxRecord.class,
-            () -> KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("must not drain")));
+            () -> KafkaOutboxConsumer.processBatch(consumer, batch, () -> calls.add("must not drain"),
+                events -> fail("Invalid batch cannot record delivery evidence")));
         assertThrows(OutboxEvents.InvalidOutboxRecord.class,
             () -> OutboxEvents.decode(new ConsumerRecord<>(tickets.topic(), 0, 42, "key", new byte[]{-1})));
         assertTrue(calls.isEmpty());
@@ -76,8 +97,9 @@ final class KafkaOutboxConsumerTest {
         assertThrows(OutboxEvents.InvalidOutboxRecord.class,
             () -> OutboxEvents.decode(record(tickets, 8, "SETTINGS_POLICIES_UPDATED")));
         KafkaOutboxConsumer.processBatch(consumer,
-            new ConsumerRecords<>(Map.of(settings, List.of(changed)), Map.of()), () -> calls.add("drain"));
-        assertEquals(List.of("drain", "ack"), calls);
+            new ConsumerRecords<>(Map.of(settings, List.of(changed)), Map.of()), () -> calls.add("drain"),
+            events -> calls.add("evidence"));
+        assertEquals(List.of("drain", "evidence", "ack"), calls);
         assertTrue(OutboxEvents.TOPICS.contains("tinyceo.settings"));
     }
 

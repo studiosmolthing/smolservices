@@ -12,6 +12,8 @@ This is a **private preview**. Rate limits and admission caps reduce abuse but d
 | MySQL transactions per platform instance | 16, fail fast when busy |
 | Guest accounts | 50 active, 250 retained |
 | Sessions per guest account | 8 total, including expired rows |
+| New-guest outbox watermark | 50,000 rows (soft admission guard, not a hard disk cap) |
+| Acknowledged outbox cleanup | 48-hour grace; up to 500 rows every 15 seconds in CDC mode |
 
 Compose exposes only the local ingress. Existing guest sessions can resume at capacity. Retained guest cap intentionally blocks new admissions once storage is full, unless explicitly marked expired guest rows are safely collected by the opt-in cleanup. The database-scoped admission lock is released by physical connection close after commit: if adopting connection pooling, explicitly release it **after** the transaction.
 
@@ -25,13 +27,15 @@ The ingress does not trust arbitrary forwarded-client-IP headers. Behind a TLS p
 - Generate unique secrets; do not embed them in Git, images, URLs, logs, or browser code.
 - Add disk/CPU/memory/429/5xx alerts, resource limits and a stop switch; confirm hosting charges and DNS/TLS setup before exposing a port.
 - Do not enter real names, emails, credentials or sensitive content in the demo.
-- Public deployment still requires real safety tests, outbox retention and the hosting decision below.
+- Public deployment still requires real safety tests, host disk guard, CDC lag and hosting verification.
 
 ## Guest cleanup and offer retries
 
 - [Expired synthetic guest cleanup](guest-expiry-cleanup.md): opt-in, 48-hour post-expiry grace by default, marker/type/ownership checks, bounded batches; never deletes undelivered outbox rows.
 - [Bounded offer retries](offer-retry.md): three attempts per genuine eligibility epoch; missed offers back off and remain queued, never silently closed.
-- Run real MySQL and full-stack tests for both changes before public exposure. Outbox acknowledgement-based retention and disk guard remain required.
+- [Acknowledgement-based outbox retention](../infra/compose/cdc/README.md#retention-and-outages): only records with matched, authenticated Kafka delivery evidence are removed after grace. No age-based deletion of unacknowledged events.
+- The configurable `OUTBOX_ADMISSION_WATERMARK` stops new guests when CDC is falling behind (or disabled). Existing sessions, ticket closure and recovery are not blocked by this soft guard. Existing guests can still create events; host disk monitoring and a separate stop switch remain necessary.
+- Run real MySQL and full-stack tests for these changes before public exposure.
 
 ## Checks
 

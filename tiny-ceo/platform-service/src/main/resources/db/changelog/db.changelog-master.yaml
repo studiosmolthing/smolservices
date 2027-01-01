@@ -13,3 +13,5 @@ databaseChangeLog:
       file: db/changelog/006-appearance.sql
   - include:
       file: db/changelog/090-expired-demo-cleanup.sql
+  - include:
+      file: db/changelog/091-outbox-ack.sql

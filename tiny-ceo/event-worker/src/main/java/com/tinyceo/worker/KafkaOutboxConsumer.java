@@ -1,5 +1,6 @@
 package com.tinyceo.worker;
 
+import com.tinyceo.contracts.DomainEvent;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -11,6 +12,8 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
@@ -24,12 +27,15 @@ import java.util.concurrent.atomic.AtomicReference;
 final class KafkaOutboxConsumer {
     private final Properties configuration;
     private final Runnable drain;
+    private final java.util.function.Consumer<List<DomainEvent>> acknowledge;
     private final AtomicBoolean stopping;
     private final AtomicReference<KafkaConsumer<String, byte[]>> active = new AtomicReference<>();
 
-    KafkaOutboxConsumer(String bootstrapServers, String groupId, Runnable drain, AtomicBoolean stopping) {
+    KafkaOutboxConsumer(String bootstrapServers, String groupId, Runnable drain,
+                        java.util.function.Consumer<List<DomainEvent>> acknowledge, AtomicBoolean stopping) {
         this.configuration = properties(bootstrapServers, groupId);
         this.drain = drain;
+        this.acknowledge = acknowledge;
         this.stopping = stopping;
     }
 
@@ -59,7 +65,7 @@ final class KafkaOutboxConsumer {
                 while (!stopping.get()) {
                     var batch = consumer.poll(Duration.ofMillis(500));
                     if (batch.isEmpty()) continue;
-                    processBatch(consumer, batch, drain);
+                    processBatch(consumer, batch, drain, acknowledge);
                     if (failures > 0) System.out.println("CDC consumer recovered");
                     failures = 0;
                 }
@@ -87,16 +93,19 @@ final class KafkaOutboxConsumer {
     }
 
     /** Validate the full polled batch, coalesce a drain, and commit the next unread offset per partition. */
-    static void processBatch(Consumer<String, byte[]> consumer, ConsumerRecords<String, byte[]> batch, Runnable drain) {
+    static void processBatch(Consumer<String, byte[]> consumer, ConsumerRecords<String, byte[]> batch,
+                             Runnable drain, java.util.function.Consumer<List<DomainEvent>> acknowledge) {
         if (batch.isEmpty()) return;
         Map<TopicPartition, OffsetAndMetadata> offsets = new HashMap<>();
+        var events = new ArrayList<DomainEvent>();
         for (var record : batch) {
-            OutboxEvents.decode(record);
+            events.add(OutboxEvents.decode(record));
             var partition = new TopicPartition(record.topic(), record.partition());
             offsets.compute(partition, (key, previous) -> new OffsetAndMetadata(
                 Math.max(previous == null ? 0 : previous.offset(), record.offset() + 1)));
         }
         drain.run(); // Throws on failure. No offset commit before this succeeds.
+        acknowledge.accept(List.copyOf(events)); // Durable delivery evidence before advancing offsets.
         consumer.commitSync(offsets, Duration.ofSeconds(10));
     }
 }
