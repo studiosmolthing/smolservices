@@ -2,6 +2,8 @@
 
 Backend services and infrastructure for StudioSmolthing.
 
+> 🚧 **Work in progress** — a personal engineering learning project. Features, APIs, and architecture may change. Not production-ready.
+
 ## Tiny CEO 🐥
 
 A tiny pixel-art office where birbs work, take coffee breaks and route customer tickets through a real backend.
