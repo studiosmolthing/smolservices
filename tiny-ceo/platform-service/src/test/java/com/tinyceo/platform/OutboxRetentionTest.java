@@ -41,8 +41,10 @@ final class OutboxRetentionTest {
         var unacknowledged = seed(db);
         var old = seed(db);
         var fresh = seed(db);
-        var mismatch = seed(db);
-        var current = seed(db);
+        var candidates = java.util.stream.Stream.of(seed(db),seed(db))
+            .sorted(java.util.Comparator.comparing(DomainEvent::getEventId)).toList();
+        var current = candidates.getFirst(); // Good event must be written before mismatch aborts.
+        var mismatch = candidates.getLast();
 
         // Disposable unit-test database only: backdate creation, not the delivery proof.
         db.tx(c -> execute(c, "UPDATE event_outbox SET created_at=TIMESTAMPADD(HOUR,-72,UTC_TIMESTAMP(3)) WHERE event_id=?",

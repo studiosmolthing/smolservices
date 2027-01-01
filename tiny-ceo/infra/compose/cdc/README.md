@@ -30,7 +30,9 @@ Connect has three compacted config/offset/status topics plus one single-partitio
 - Keep acknowledgement separate from the captured outbox table: updating it would stop the Debezium EventRouter with the current fatal-update setting; the EventRouter drops DELETE changes. The child row cascades away with its event. This is retention bookkeeping, **not** a processed-event deduplication table.
 - CDC Compose enables acknowledged-only cleanup by default; set `ENABLE_OUTBOX_RETENTION=false` to disable. Set `OUTBOX_RETENTION_GRACE_HOURS` to 48–168 (default 48). Cleanup selects at most 500 eligible rows every 15 seconds. An outage or legacy offset without delivery evidence never qualifies for cleanup just because a row is old.
 - DB-only preview keeps outbox inserts for later CDC. New guests are blocked at `OUTBOX_ADMISSION_WATERMARK` (50,000 rows by default); existing sessions and durable work can finish. This is a soft admission watermark, not a guarantee of bounded disk usage.
+- When upgrading from an older worker, already-committed offsets have no acknowledgement rows. They remain protected; an operator may replay the appropriate offsets or re-snapshot the retained outbox to collect evidence. Never infer acknowledgement from age or from an unrelated offset.
 - Alert on binlog/connector lag long before the seven-day horizon and monitor disk headroom. If offsets expire, an operator must recover or re-snapshot from the retained outbox; do not delete old unacknowledged rows or volumes to force recovery.
+- The worker batches at most 25 compact DomainEvent messages to fit the private 16 KiB RPC limit. Revisit the byte bound if the event contract grows.
 
 ## Run and test
 
