@@ -90,7 +90,7 @@ jobs:
           "${compose[@]}" exec -T office-app wget -q -T 5 -O /dev/null http://127.0.0.1/health/ready
           # Inject an outage only in this disposable runner to exercise 5xx logging.
           "${compose[@]}" stop platform-service
-          status="$(curl --cacert "$RUNNER_TEMP/tiny-ceo-root.crt" --silent --max-time 10 --user "ceo:$TINY_VM_TEST_PASSWORD" -o /dev/null -w '%{http_code}' https://localhost/health/ready)"
+          status="$(curl --cacert "$RUNNER_TEMP/tiny-ceo-root.crt" --silent --max-time 10 --user "ceo:$TINY_VM_TEST_PASSWORD" -o /dev/null -w '%{http_code}' -H "X-Guard-Canary: TINYCEOGUARD_HEADER_CANARY" "https://localhost/api/v1/birbs/TINYCEOGUARD_PATH_CANARY?check=TINYCEOGUARD_QUERY_CANARY")"
           [[ "$status" == 5?? ]]
           "${compose[@]}" logs --no-color --no-log-prefix office-app | python3 -c '
           import importlib.util
@@ -101,6 +101,7 @@ jobs:
           logs = sys.stdin.read()
           limited, errors = guard.ingress_counts(logs)
           assert limited > 0 and errors > 0, "Missing real 429/5xx logs"
+          assert "TINYCEOGUARD_" not in logs, "Canary data leaked into ingress logs"
           for line in logs.splitlines():
               if line.startswith("tinyceo_ingress_status="):
                   assert guard.STATUS_LINE.fullmatch(line), "Unexpected metadata in failure log"

@@ -64,12 +64,21 @@ def filesystem_usage(path):
 
 
 def check_disk():
-    exceeded = False
-    for name, path in (("system", "/"), ("Docker data", docker_root())):
-        blocks, inodes = filesystem_usage(path)
+    exceeded = incomplete = False
+    # Measure both independently. A failed second check cannot erase a real
+    # critical reading on the first filesystem (and vice versa).
+    for name, get_path in (("system", lambda: "/"), ("Docker data", docker_root)):
+        try:
+            blocks, inodes = filesystem_usage(get_path())
+        except (OSError, ValueError, CheckUnavailable):
+            print(f"WARNING: {name} filesystem check unavailable.")
+            incomplete = True
+            continue
         inode_report = "n/a" if inodes is None else f"{inodes:.1f}%"
         print(f"{name}: disk {blocks:.1f}%, inodes {inode_report}")
         exceeded |= blocks >= DISK_LIMIT or (inodes is not None and inodes >= DISK_LIMIT)
+    if incomplete and not exceeded:
+        raise CheckUnavailable("Filesystem checks incomplete.")
     return exceeded
 
 

@@ -56,8 +56,10 @@ print("PASS private HTTPS, PWA assets, authentication, cookies, real API and CSR
 # Exercise actual ingress throttling without creating more sessions (no CSRF marker).
 # The VM is disposable; this is deliberately last to avoid starving other tests.
 def flood(_):
-    code, result_headers, _ = request("/api/v1/guest-sessions", b"{}", {
+    code, result_headers, _ = request("/api/v1/guest-sessions?check=TINYCEOGUARD_QUERY_CANARY",
+        b'{"probe":"TINYCEOGUARD_BODY_CANARY"}', {
         "Content-Type": "application/json", "Origin": BASE,
+        "X-Guard-Canary": "TINYCEOGUARD_HEADER_CANARY",
     })
     assert code in (403, 429), code
     if code == 429:

@@ -22,7 +22,7 @@ bash run-vm.sh stop        # immediate manual stop switch
 | HTTP 5xx | ≥3 logged ingress responses in 5 min: warning; investigate platform/gateway |
 | Backend errors/trends | Separate [private Prometheus](metrics.md), including HTTP and GraphQL errors |
 
-The startup command checks disk headroom before and after builds. The guard reports only aggregates; nginx emits a fixed status-only access line for each 429 or 5xx response, without URLs, IP addresses, identities, cookies or bodies. Raw Docker output is never printed by the guard. The last five minutes' counts may omit rotated-out logs. They do not count errors at Caddy before requests reach nginx.
+The startup command checks disk headroom before and after builds. The guard reports only aggregates; nginx emits a fixed status-only access line for each 429 or 5xx response, without URLs, IP addresses, identities, cookies or bodies. Request-context nginx error logs are suppressed; raw Docker output is never printed by the guard. The nginx log driver rotates even in the local preview. The last five minutes' counts may omit rotated-out logs. They do not count errors at Caddy before requests reach nginx.
 
 The internal readiness check does **not** verify the public DNS/TLS path or every feature. Verify HTTPS and authenticated readiness separately with the [VM hosting instructions](private-vm-hosting.md#4-verify-and-test-on-the-phone). CPU/memory checks are snapshots; use sustained trends to decide whether to resize, without enabling paid resources automatically.
 
